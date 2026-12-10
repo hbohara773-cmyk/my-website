@@ -1,1 +1,15 @@
-PLACEHOLDER
+<!doctype html><html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>HB Ludo</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#080316;color:#fff;font:18px system-ui;text-align:center;padding:24px;box-sizing:border-box}</style></head><body><p id="status">HB Ludo लोड हुँदैछ…</p><script>
+(async()=>{
+  const source='https://raw.githubusercontent.com/hbohara773-cmyk/my-website/7d06399431685cd322fafafa77ddabef71432c76/publipublic/index.html';
+  try{
+    const response=await fetch(source,{cache:'no-store'});
+    if(!response.ok) throw new Error('पुरानो HTML फाइल भेटिएन');
+    let html=await response.text();
+    html=html.replace(/(id="d([0-3])" onclick=")tapDice\(\)/g,'$1tapDice($2)');
+    html=html.replace(/function tapDice\(\)\{[^}]*\}/,'function tapDice(seat){if(!G||busy||sent||G.winner!=null)return;const activeSeat=cur(G);if(seat!==undefined&&seat!==activeSeat)return;if(!mine()||G.rolled)return;act({a:\'roll\'})}');
+    html=html.replace(/function fit\(\)\{[^}]*\}\s*addEventListener\('resize',fit\);fit\(\);/,`function fit(){const vv=window.visualViewport,w=vv?.width||innerWidth,h=vv?.height||innerHeight;K=Math.min(w/400,h/660);const a=$('#app');a.style.top=(vv?.offsetTop||0)+'px';a.style.height=h/K+'px';a.style.transform='translateX(-50%) scale('+K+')';cv.width=cv.height=Math.round(Math.min(1140,380*K*(devicePixelRatio||1)))}addEventListener('resize',fit);addEventListener('orientationchange',fit);if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);fit();`);
+    if(!html.includes('tapDice(0)')||!html.includes('function tapDice(seat)')||!html.includes('visualViewport')) throw new Error('अपडेट लागू भएन');
+    document.open();document.write(html);document.close();
+  }catch(error){document.getElementById('status').textContent='HB Ludo लोड हुन सकेन। इन्टरनेट जडान जाँचेर फेरि खोल्नुहोस्।';console.error(error)}
+})();
+</script></body></html>
