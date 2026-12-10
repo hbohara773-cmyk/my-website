@@ -437,4 +437,70 @@ pc.ontrack=function(e){vdbg(id,'TRACK '+(e.streams&&e.streams[0]?'stream':'nostr
 return pc;
 };
 })();
+</script><script>
+(function(){
+var actx=null,proc=null,srcNode=null,muteGain=null,pctx=null,playAt=0,micOn=false;
+function ensurePlay(){
+if(!pctx){try{pctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:8000})}catch(e){pctx=new (window.AudioContext||window.webkitAudioContext)()}}
+if(pctx.state==='suspended')pctx.resume().catch(function(){});
+}
+window.playBuf=function(ab){
+ensurePlay();
+var i16=new Int16Array(ab);if(!i16.length)return;
+var f32=new Float32Array(i16.length);
+for(var i=0;i<i16.length;i++)f32[i]=i16[i]/32768;
+var buf=pctx.createBuffer(1,f32.length,8000);buf.copyToChannel(f32,0);
+var s=pctx.createBufferSource();s.buffer=buf;s.connect(pctx.destination);
+var t=Math.max(pctx.currentTime+0.06,playAt);
+if(t-pctx.currentTime>0.7)t=pctx.currentTime+0.06;
+s.start(t);playAt=t+buf.duration;
+};
+var _cw=window.connectWS;
+window.connectWS=function(c){
+_cw(c);
+if(!ws)return;
+ws.binaryType='arraybuffer';
+ws.onmessage=function(e){
+if(typeof e.data!=='string'){playBuf(e.data);return}
+var d;try{d=JSON.parse(e.data)}catch(err){return}
+onMsg(d);
+};
+};
+function stopAudio(){
+micOn=false;
+if(proc){try{proc.disconnect()}catch(e){}proc=null}
+if(srcNode){try{srcNode.disconnect()}catch(e){}srcNode=null}
+if(muteGain){try{muteGain.disconnect()}catch(e){}muteGain=null}
+if(actx){try{actx.close()}catch(e){}actx=null}
+}
+window.voice=function(){};
+window.togMic=function(){
+if(micOn){
+stopAudio();
+if(localStream){localStream.getTracks().forEach(function(t){t.stop()});localStream=null}
+$('#mic').classList.add('off');toast('Mic off');return;
+}
+navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}}).then(function(s){
+localStream=s;micReal=true;
+try{actx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:8000})}catch(e){actx=new (window.AudioContext||window.webkitAudioContext)()}
+var ratio=actx.sampleRate/8000;
+srcNode=actx.createMediaStreamSource(s);
+proc=actx.createScriptProcessor(1024,1,1);
+muteGain=actx.createGain();muteGain.gain.value=0;
+proc.onaudioprocess=function(e){
+if(!micOn||!ws||ws.readyState!==1)return;
+var f=e.inputBuffer.getChannelData(0);
+var n=Math.floor(f.length/ratio);
+var i16=new Int16Array(n);
+for(var i=0;i<n;i++){var v=f[Math.floor(i*ratio)];if(v>1)v=1;else if(v<-1)v=-1;i16[i]=v<0?v*32768:v*32767}
+try{ws.send(i16.buffer)}catch(err){}
+};
+srcNode.connect(proc);proc.connect(muteGain);muteGain.connect(actx.destination);
+micOn=true;ensurePlay();
+$('#mic').classList.remove('off');toast('Mic on');
+}).catch(function(){toast('Microphone not available')});
+};
+var _lv=window.leave;
+window.leave=function(){stopAudio();if(localStream){localStream.getTracks().forEach(function(t){t.stop()});localStream=null}_lv()};
+})();
 </script></body></html>
