@@ -61,11 +61,15 @@ export class Room {
 
   async webSocketMessage(ws, raw) {
     if (typeof raw !== 'string') {
+      const from = (ws.deserializeAttachment() || {}).id;
       for (const s of this.state.getWebSockets()) {
         if (s === ws) continue;
+        const a = s.deserializeAttachment() || {};
+        if (a.mutes && a.mutes.indexOf(from) >= 0) continue;
         try { s.send(raw); } catch {}
       }
       return;
+
     }
     let d;
     try {
@@ -76,6 +80,14 @@ export class Room {
     const att = ws.deserializeAttachment() || {};
     const id = att.id;
     if (!id) return;
+
+    if (d.a === 'mute') {
+      const mutes = att.mutes || [];
+      if (d.on) { if (mutes.indexOf(d.id) < 0) mutes.push(d.id); }
+      else { const i = mutes.indexOf(d.id); if (i >= 0) mutes.splice(i, 1); }
+      ws.serializeAttachment({ id: id, mutes: mutes });
+      return;
+    }
 
     const players = (await this.state.storage.get('players')) || [];
     const host = players[0] && players[0].id;
@@ -108,11 +120,7 @@ export class Room {
       return;
     }
 
-    if (d.a === 'ping') {
-      try {
-        ws.send(JSON.stringify({ a: 'pong' }));
-      } catch {}
-    }
+    if (d.a === 'ping') { try { ws.send(JSON.stringify({ a: 'pong', t: d.t })); } catch {} }
   }
 
   async webSocketClose(ws) {
