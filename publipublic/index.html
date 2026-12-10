@@ -353,4 +353,15 @@ function togMic(){if(!micReal||!localStream)return toast('Microphone not availab
 function sndPanel(){const o=players.filter(p=>p.id!=myId);openM('<h2>Voice</h2>'+(o.length?o.map(p=>`<div class="pr"><span class="av" style="background:${C[p.seat]||'#5b3bd8'}">${esc(p.name[0].toUpperCase())}</span><span>${esc(p.name)}</span><button class="ib ${muted[p.id]?'off':''}" style="margin-left:auto" onclick="mute('${p.id}')"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button></div>`).join(''):'<p class="mut">No friends here</p>')+'<button class="btn g" onclick="closeM()">Done</button>')}
 function mute(id){muted[id]=!muted[id];if(auds[id])auds[id].muted=muted[id];sndPanel()}
 prof();
+</script><script>
+window.onMsg=function(d){
+if(d.a=='welcome'){myId=d.id;players=d.players;isHost=d.host===myId;go('lobby');lobby()}
+else if(d.a=='lobby'){players=d.players;isHost=d.host===myId;if($('#lobby').classList.contains('on'))lobby()}
+else if(d.a=='full'){toast('Room is full (4 players max)');leave();toHome()}
+else if(d.a=='notfound'){toast('Room not found. Check the code');leave();toHome()}
+else if(d.a=='start'){begin(d.players)}
+else if(d.a=='act'){if(isHost){var fs=-1;players.forEach(function(p){if(p.id===d.from)fs=p.seat});if(fs>=0)hostAct(d.o,fs)}else apply(d.o)}
+else if(d.a=='left'){players=d.players;isHost=d.host===myId;if(!G)lobby();else toast(d.name+' left')}
+else if(d.a=='rtc'){onRTC(d)}
+};
 </script></body></html>
