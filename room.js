@@ -60,6 +60,13 @@ export class Room {
   }
 
   async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string') {
+      for (const s of this.state.getWebSockets()) {
+        if (s === ws) continue;
+        try { s.send(raw); } catch {}
+      }
+      return;
+    }
     let d;
     try {
       d = JSON.parse(raw);
