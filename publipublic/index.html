@@ -364,4 +364,58 @@ else if(d.a=='act'){if(isHost){var fs=-1;players.forEach(function(p){if(p.id===d
 else if(d.a=='left'){players=d.players;isHost=d.host===myId;if(!G)lobby();else toast(d.name+' left')}
 else if(d.a=='rtc'){onRTC(d)}
 };
+</script><script>
+window.newPC=function(id){
+var pc=new RTCPeerConnection({iceServers:[
+{urls:'stun:stun.l.google.com:19302'},
+{urls:'stun:stun1.l.google.com:19302'},
+{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+{urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+]});
+rtc[id]=pc;pc._q=[];
+pc.onicecandidate=function(e){if(e.candidate)sendRTC(id,{type:'ice',candidate:e.candidate})};
+pc.ontrack=function(e){
+var a=auds[id]||(auds[id]=new Audio());
+a.autoplay=true;a.playsInline=true;
+a.srcObject=(e.streams&&e.streams[0])?e.streams[0]:new MediaStream([e.track]);
+a.muted=!!muted[id];
+a.play().catch(function(){});
+};
+var tr=pc.addTransceiver('audio',{direction:'sendrecv'});
+if(localStream&&localStream.getAudioTracks()[0])tr.sender.replaceTrack(localStream.getAudioTracks()[0]).catch(function(){});
+return pc;
+};
+window.onRTC=function(d){
+var id=d.from,m=d.data,pc=rtc[id]||newPC(id);
+function flush(){var q=pc._q||[];pc._q=[];q.forEach(function(c){pc.addIceCandidate(c).catch(function(){})})}
+if(m.type==='offer'){
+pc.setRemoteDescription(m.sdp).then(function(){flush();return pc.createAnswer()}).then(function(a){return pc.setLocalDescription(a)}).then(function(){sendRTC(id,{type:'answer',sdp:pc.localDescription})}).catch(function(){});
+}else if(m.type==='answer'){
+pc.setRemoteDescription(m.sdp).then(flush).catch(function(){});
+}else if(m.type==='ice'){
+if(pc.remoteDescription&&pc.remoteDescription.type){pc.addIceCandidate(m.candidate).catch(function(){})}
+else{(pc._q=pc._q||[]).push(m.candidate)}
+}
+};
+window.voice=function(){startRTC()};
+window.togMic=function(){
+var senders=[];
+Object.keys(rtc).forEach(function(k){rtc[k].getSenders().forEach(function(s){if(!s.track||s.track.kind==='audio')senders.push(s)})});
+if(localStream){
+localStream.getTracks().forEach(function(t){t.stop()});
+localStream=null;
+senders.forEach(function(s){s.replaceTrack(null).catch(function(){})});
+$('#mic').classList.add('off');
+toast('Mic off');
+}else{
+navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(function(s){
+localStream=s;micReal=true;
+var t=s.getAudioTracks()[0];
+senders.forEach(function(sd){sd.replaceTrack(t).catch(function(){})});
+$('#mic').classList.remove('off');
+toast('Mic on');
+}).catch(function(){toast('Microphone not available')});
+}
+};
 </script></body></html>
