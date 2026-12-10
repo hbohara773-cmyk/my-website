@@ -560,4 +560,65 @@ toast(d.name+' left');
 else if(d.a=='rtc'){onRTC(d)}
 };
 })();
+</script><script>
+(function(){
+var pg=document.createElement('div');
+pg.style.cssText='position:fixed;right:10px;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:999;background:rgba(0,0,0,.55);color:#3f3;font:12px monospace;padding:4px 8px;border-radius:8px;pointer-events:none;display:none';
+pg.textContent='--';
+document.body.appendChild(pg);
+function showPing(ms){pg.textContent=ms+' ms';pg.style.color=ms<120?'#3f3':ms<300?'#fd3':'#f55';}
+setInterval(function(){
+if(ws&&ws.readyState===1){pg.style.display='block';ws.send(JSON.stringify({a:'ping',t:Date.now()}));}
+else pg.style.display='none';
+},3000);
+window.sndPanel=function(){
+var o=players.filter(function(p){return p.id!==myId});
+var h='<h2>Voice</h2>';
+if(!o.length)h+='<p class="mut">No friends here</p>';
+o.forEach(function(p){
+h+='<div class="pr"><span class="av" style="background:'+(C[p.seat]||'#5b3bd8')+'">'+esc(p.name[0].toUpperCase())+'</span><span>'+esc(p.name)+'</span><button class="ib '+(muted[p.id]?'off':'')+'" style="margin-left:auto" data-id="'+p.id+'" onclick="mute(this.dataset.id)"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button></div>';
+});
+h+='<button class="btn g" onclick="closeM()">Done</button>';
+openM(h);
+};
+window.mute=function(id){
+muted[id]=!muted[id];
+if(ws&&ws.readyState===1)ws.send(JSON.stringify({a:'mute',id:id,on:!!muted[id]}));
+sndPanel();
+};
+function dropSeat(s){
+if(!G)return;
+var i=G.seats.indexOf(s);
+if(i<0)return;
+G.seats.splice(i,1);
+if(G.turn>i)G.turn--;
+if(G.turn>=G.seats.length)G.turn=0;
+G.fin=G.fin.filter(function(x){return x!==s});
+if(G.seats.length<=1){
+if(G.seats.length===1){G.winner=G.seats[0];G.fin=[G.seats[0]];ui();setTimeout(final,300);}
+else{toHome()}
+return;
+}
+G.rolled=false;G.sixes=0;
+ui();
+}
+window.onMsg=function(d){
+if(d.a=='welcome'){myId=d.id;players=d.players;isHost=d.host===myId;go('lobby');lobby()}
+else if(d.a=='lobby'){players=d.players;isHost=d.host===myId;if($('#lobby').classList.contains('on'))lobby()}
+else if(d.a=='full'){toast('Room is full (4 players max)');leave();toHome()}
+else if(d.a=='notfound'){toast('Room not found. Check the code');leave();toHome()}
+else if(d.a=='start'){begin(d.players)}
+else if(d.a=='act'){if(isHost){var fs=-1;players.forEach(function(p){if(p.id===d.from)fs=p.seat});if(fs>=0)hostAct(d.o,fs)}else apply(d.o)}
+else if(d.a=='left'){
+var gone=null;
+players.forEach(function(p){if(p.id===d.id)gone=p});
+players=d.players;isHost=(d.host===myId);
+if(!G){lobby();return}
+if(gone)dropSeat(gone.seat);
+toast(d.name+' left');
+}
+else if(d.a=='pong'){showPing(Date.now()-d.t)}
+else if(d.a=='rtc'){onRTC(d)}
+};
+})();
 </script></body></html>
