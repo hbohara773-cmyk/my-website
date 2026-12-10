@@ -418,4 +418,23 @@ toast('Mic on');
 }).catch(function(){toast('Microphone not available')});
 }
 };
+</script><script>
+(function(){
+var box=document.createElement('div');
+box.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:6px;z-index:999;background:rgba(0,0,0,.8);color:#0f0;font:11px monospace;padding:5px 8px;border-radius:8px;max-width:92vw;white-space:pre-wrap;pointer-events:none';
+document.body.appendChild(box);
+var L={};
+function upd(){var s='';for(var k in L)s+=k.slice(0,4)+': '+L[k]+'\n';box.textContent=s||'no peers';}
+window.vdbg=function(id,m){L[id]=m;upd()};
+var _np=window.newPC;
+window.newPC=function(id){
+var pc=_np(id);
+vdbg(id,'created');
+pc.oniceconnectionstatechange=function(){vdbg(id,'ice='+pc.iceConnectionState+' conn='+pc.connectionState)};
+pc.onconnectionstatechange=function(){vdbg(id,'ice='+pc.iceConnectionState+' conn='+pc.connectionState)};
+var _ot=pc.ontrack;
+pc.ontrack=function(e){vdbg(id,'TRACK '+(e.streams&&e.streams[0]?'stream':'nostream'));if(_ot)_ot(e)};
+return pc;
+};
+})();
 </script></body></html>
