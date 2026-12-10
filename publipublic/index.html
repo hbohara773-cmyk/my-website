@@ -503,4 +503,61 @@ $('#mic').classList.remove('off');toast('Mic on');
 var _lv=window.leave;
 window.leave=function(){stopAudio();if(localStream){localStream.getTracks().forEach(function(t){t.stop()});localStream=null}_lv()};
 })();
+</script><script>
+(function(){
+var pctx2=null,playAt2=0,vgain2=null,vol=0.9;
+function ensure2(){
+if(!pctx2){try{pctx2=new (window.AudioContext||window.webkitAudioContext)({sampleRate:8000,latencyHint:'interactive'})}catch(e){pctx2=new (window.AudioContext||window.webkitAudioContext)()}
+vgain2=pctx2.createGain();vgain2.gain.value=vol;vgain2.connect(pctx2.destination);}
+if(pctx2.state==='suspended')pctx2.resume().catch(function(){});
+}
+window.playBuf=function(ab){
+ensure2();
+var i16=new Int16Array(ab);if(!i16.length)return;
+var f32=new Float32Array(i16.length);
+for(var i=0;i<i16.length;i++)f32[i]=i16[i]/32768;
+var buf=pctx2.createBuffer(1,f32.length,8000);buf.copyToChannel(f32,0);
+var s=pctx2.createBufferSource();s.buffer=buf;s.connect(vgain2);
+var t=Math.max(pctx2.currentTime+0.06,playAt2);
+if(t-pctx2.currentTime>0.7)t=pctx2.currentTime+0.06;
+s.start(t);playAt2=t+buf.duration;
+};
+window.setVoiceVol=function(v){vol=v;if(vgain2)vgain2.gain.value=v;};
+window.sndPanel=function(){
+openM('<h2>Voice volume</h2><p class="mut">Game sound is controlled by your phone buttons.</p><input type="range" min="0" max="100" value="'+Math.round(vol*100)+'" style="width:100%;letter-spacing:0" oninput="setVoiceVol(this.value/100)"><button class="btn g" onclick="closeM()">Done</button>');
+};
+function dropSeat(s){
+if(!G)return;
+var i=G.seats.indexOf(s);
+if(i<0)return;
+G.seats.splice(i,1);
+if(G.turn>i)G.turn--;
+if(G.turn>=G.seats.length)G.turn=0;
+G.fin=G.fin.filter(function(x){return x!==s});
+if(G.seats.length<=1){
+if(G.seats.length===1){G.winner=G.seats[0];G.fin=[G.seats[0]];ui();setTimeout(final,300);}
+else{toHome()}
+return;
+}
+G.rolled=false;G.sixes=0;
+ui();
+}
+window.onMsg=function(d){
+if(d.a=='welcome'){myId=d.id;players=d.players;isHost=d.host===myId;go('lobby');lobby()}
+else if(d.a=='lobby'){players=d.players;isHost=d.host===myId;if($('#lobby').classList.contains('on'))lobby()}
+else if(d.a=='full'){toast('Room is full (4 players max)');leave();toHome()}
+else if(d.a=='notfound'){toast('Room not found. Check the code');leave();toHome()}
+else if(d.a=='start'){begin(d.players)}
+else if(d.a=='act'){if(isHost){var fs=-1;players.forEach(function(p){if(p.id===d.from)fs=p.seat});if(fs>=0)hostAct(d.o,fs)}else apply(d.o)}
+else if(d.a=='left'){
+var gone=null;
+players.forEach(function(p){if(p.id===d.id)gone=p});
+players=d.players;isHost=(d.host===myId);
+if(!G){lobby();return}
+if(gone)dropSeat(gone.seat);
+toast(d.name+' left');
+}
+else if(d.a=='rtc'){onRTC(d)}
+};
+})();
 </script></body></html>
