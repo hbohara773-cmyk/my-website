@@ -2,7 +2,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>HB Ludo</title>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <style>
@@ -119,7 +118,7 @@ const C=['#ef3b3b','#2fb84a','#f7c815','#2b86e8'],D=['#8e1414','#0f6a22','#a07a0
 const T="1,6 2,6 3,6 4,6 5,6 6,5 6,4 6,3 6,2 6,1 6,0 7,0 8,0 8,1 8,2 8,3 8,4 8,5 9,6 10,6 11,6 12,6 13,6 14,6 14,7 14,8 13,8 12,8 11,8 10,8 9,8 8,9 8,10 8,11 8,12 8,13 8,14 7,14 6,14 6,13 6,12 6,11 6,10 6,9 5,8 4,8 3,8 2,8 1,8 0,8 0,7 0,6".split(' ').map(p=>p.split(',').map(Number));
 const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47],BO=[[0,0],[9,0],[9,9],[0,9]],HC=(s,k)=>[[1+k,7],[7,1+k],[13-k,7],[7,13-k]][s];
 const F={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-let G=null,mode,mySeat,busy=false,Q=[],tm,imgs=[],user=null,peer,conns=[],hostConn,isHost,players=[],code='',stream,micReal=false,auds={},muted={},waitC=[],stk=['home'],mOpen=false;
+let G=null,mode,mySeat,busy=false,Q=[],tm,imgs=[],user=null,ws=null,myId='',isHost=false,players=[],code='',localStream=null,micReal=false,auds={},muted={},rtc={},stk=['home'],mOpen=false;
 const cv=$('#cv'),x=cv.getContext('2d');
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),1800)}
 function ls(k,v){try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch(e){}}
@@ -145,7 +144,11 @@ if(t=='game'&&G){history.pushState({s:'game'},'');hd++;return G.winner==null?con
 stk.pop();if(t=='game'||t=='lobby')leave();show(stk[stk.length-1])};
 function confirmLeave(){openM(`<h2>Leave game?</h2><p class="mut">Your progress in this match will be lost.</p><button class="btn" onclick="toHome()">Leave</button><button class="btn g" onclick="closeM()">Stay</button>`)}
 function toHome(){closeM();leave();stk=['home'];show('home');if(hd>0){skip=true;const n=hd;hd=0;history.go(-n)}}
-function leave(){clearTimeout(wmT);clearInterval(kaT);try{wl&&wl.release()}catch(e){}G=null;Q=[];try{peer&&peer.destroy()}catch(e){}peer=null;conns=[];stream&&stream.getTracks().forEach(t=>t.stop());stream=null;Object.values(auds).forEach(a=>a.srcObject=null);auds={};muted={}}
+function leave(){clearTimeout(wmT);clearInterval(kaT);try{wl&&wl.release()}catch(e){}G=null;Q=[];
+try{ws&&ws.close()}catch(e){}ws=null;myId='';players=[];isHost=false;
+Object.values(rtc).forEach(p=>{try{p.close()}catch(e){}});rtc={};
+localStream&&localStream.getTracks().forEach(t=>t.stop());localStream=null;
+Object.values(auds).forEach(a=>a.srcObject=null);auds={};muted={}}
 // ---------- sound ----------
 let ac;function snd(t){try{ac=ac||new(window.AudioContext||webkitAudioContext)();const n=ac.currentTime;
 if(t=='dice'){const b=ac.createBuffer(1,ac.sampleRate*.04,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);
@@ -195,8 +198,13 @@ const ctl=s=>mode=='cpu'?hum.includes(s):s===mySeat,you=s=>mode=='on'?s===mySeat
 function brain(){if(!G||G.winner!=null||busy)return;const s=cur(),bot=mode=='cpu'&&!hum.includes(s);if(!bot&&!ctl(s))return;clearTimeout(tm);
 if(!G.rolled){if(bot)tm=setTimeout(()=>act({a:'roll'}),700);return}const ms=mv(s,G.roll);if(!ms.length)return;
 if(bot)tm=setTimeout(()=>act({a:'mv',k:pick(s,ms)}),550);else if(new Set(ms.map(k=>G.t[s][k])).size==1)tm=setTimeout(()=>act({a:'mv',k:ms[0]}),380)}
-function act(o){if(!G||busy||Q.length)return;if(mode=='cpu'){if(o.a=='roll'){if(G.rolled)return;o.v=rnd()}apply(o)}else if(isHost)hostAct(o,mySeat);else hostConn&&hostConn.send({a:'act',o})}
-function hostAct(o,seat){if(!G||seat!==cur()||busy||Q.length)return;if(o.a=='roll'){if(G.rolled)return;o.v=rnd()}else if(!G.rolled||!mv(cur(),G.roll).includes(o.k))return;bc({a:'act',o});apply(o)}
+function act(o){if(!G||busy||Q.length)return;
+if(mode=='cpu'){if(o.a=='roll'){if(G.rolled)return;o.v=rnd()}apply(o);return}
+if(isHost)hostAct(o,mySeat);else if(ws&&ws.readyState==1)ws.send(JSON.stringify({a:'act',o}))}
+function hostAct(o,seat){if(!G||seat!==cur()||busy||Q.length)return;
+if(o.a=='roll'){if(G.rolled)return;o.v=rnd()}
+else if(!G.rolled||!mv(cur(),G.roll).includes(o.k))return;
+if(ws&&ws.readyState==1)ws.send(JSON.stringify({a:'act',o}));apply(o)}
 function tapDice(){if(G&&ctl(cur())&&!G.rolled&&!busy)act({a:'roll'})}
 cv.onclick=e=>{if(!G)return;const S=cur();if(!ctl(S)||!G.rolled||busy)return;const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*15,py=(e.clientY-b.top)/b.height*15,ms=mv(S,G.roll);
 let k=ms.find(k=>{const[a,c]=pos(S,k);return Math.hypot(a-px,c-py)<.8});if(k===undefined&&new Set(ms.map(k=>G.t[S][k])).size==1)k=ms[0];if(k!==undefined)act({a:'mv',k})};
@@ -251,40 +259,98 @@ const ms=G.rolled&&ctl(cur())&&!busy?mv(cur(),G.roll):[];
 L.forEach(o=>{const g=grp[o.key],n=g.length,j=g.indexOf(L.indexOf(o)),sc=n>1?.72:1,off=n>1?(j-(n-1)/2)*s*.32:0;
 pawn(o.va*s+off,o.vb*s-s*.05,s*.46*sc*(G.t[o.i][o.k]<0?1.15:1),o.i,o.i==cur()&&ms.includes(o.k)&&ringC(o.i,o.k),t)})}
 requestAnimationFrame(draw);
-// ---------- online ----------
-const PID=c=>'hbludo-'+c.toLowerCase();
-function bc(m){conns.forEach(c=>c.open&&c.send(m))}
-// Optional: add your own TURN server inside iceServers for better connection on mobile data
-const PO={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun.relay.metered.ca:80'}]}};
+// ---------- online (Cloudflare Durable Objects) ----------
 let wl,kaT;
-function keepAlive(){clearInterval(kaT);kaT=setInterval(()=>{if(peer&&peer.disconnected&&!peer.destroyed)peer.reconnect()},4000);try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&peer){if(peer.disconnected&&!peer.destroyed)peer.reconnect();try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}});
-function createRoom(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';code='HB'+[0,0,0,0].map(()=>A[Math.floor(Math.random()*A.length)]).join('');
-mode='on';isHost=true;players=[];peer=new Peer(PID(code),PO);peer.on('call',onCall);keepAlive();
-peer.on('open',id=>{if(players.length){lobby();return}players=[{id,...me()}];go('lobby');lobby()});peer.on('disconnected',()=>lobby());peer.on('error',e=>toast(e.type=='unavailable-id'?'Code already in use, try again':'Connection error: '+e.type));
-peer.on('connection',c=>{c.on('data',d=>{if(d.a=='hi'){if(G||players.length>=4)return c.send({a:'full'});conns.push(c);players.push({id:c.peer,name:d.name,photo:d.photo});bc({a:'lobby',players});lobby()}
-else if(d.a=='act'){const p=players.find(p=>p.id==c.peer);p&&hostAct(d.o,p.seat)}});
-c.on('close',()=>{conns=conns.filter(q=>q!=c);const p=players.find(p=>p.id==c.peer);if(!G){players=players.filter(q=>q!=p);bc({a:'lobby',players});lobby()}else if(p)toast(p.name+' left')})})}
-function joinRoom(){const v=$('#jc').value.trim().toUpperCase();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');
-mode='on';isHost=false;code=v;hostConn=null;peer=new Peer(PO);peer.on('call',onCall);keepAlive();let tries=0;
-const dial=()=>{hostConn=peer.connect(PID(v),{reliable:true});hostConn.on('open',()=>{hostConn.send({a:'hi',...me()});go('lobby')});
-hostConn.on('data',d=>{if(d.a=='lobby'){players=d.players;lobby()}else if(d.a=='full')toast('Room is full or already playing');else if(d.a=='start')begin(d.players);else if(d.a=='act')apply(d.o)});
-hostConn.on('close',()=>peer&&toast('Host left the room'))};
-peer.on('error',e=>{if(e.type=='peer-unavailable'){if(tries++<5){toast('Looking for the room… ('+tries+'/5)');setTimeout(dial,2000)}else toast('Room not found. The host must keep the room screen open')}else toast('Connection error: '+e.type)});
-peer.on('open',()=>{if(!hostConn)dial()})}
-
-function lobby(){$('#rc').textContent=code;$('#pl').innerHTML=players.map((p,i)=>`<div class="pr">${p.photo?`<img class="av" src="${esc(p.photo)}" referrerpolicy="no-referrer">`:`<span class="av">${esc(p.name[0].toUpperCase())}</span>`}<span>${esc(p.name)}${p.id==peer?.id?' (You)':''}</span>${i==0?'<em>Host</em>':''}</div>`).join('')+`<p class="mut">${players.length} of 4 players</p>`;
-$('#sb').style.display=isHost?'':'none';$('#lw').textContent=isHost?(peer&&peer.disconnected?'Reconnecting to the server… keep this screen open':'● Room is live. Keep this screen open and start when 2 to 4 players have joined'):'Waiting for the host to start…'}
-function startOnline(){if(players.length<2)return toast('Need at least 2 players');const sm={2:[0,2],3:[0,1,2],4:[0,1,2,3]}[players.length];players.forEach((p,i)=>p.seat=sm[i]);bc({a:'start',players});begin(players)}
-function begin(pl){players=pl;const nm=[],ph=[];pl.forEach(p=>{nm[p.seat]=p.name;ph[p.seat]=p.photo});stk=['home'];initGame(pl.map(p=>p.seat).sort(),nm,ph,pl.find(p=>p.id==peer.id).seat);voice()}
-function voice(){navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(s=>{micReal=true;s.getAudioTracks()[0].enabled=false;ready(s)})
-.catch(()=>{toast('Mic not allowed. You can still listen');ac=ac||new(window.AudioContext||webkitAudioContext)();ready(ac.createMediaStreamDestination().stream)})}
-function ready(s){stream=s;waitC.splice(0).forEach(c=>{c.answer(stream);hook(c)});players.forEach(p=>{if(p.id<peer.id)hook(peer.call(p.id,stream))})}
-function onCall(c){if(stream){c.answer(stream);hook(c)}else waitC.push(c)}
-function hook(c){c.on('stream',s=>{const a=auds[c.peer]||(auds[c.peer]=new Audio());a.srcObject=s;a.muted=!!muted[c.peer];a.play().catch(()=>{})})}
+function keepAlive(){clearInterval(kaT);kaT=setInterval(()=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify({a:'ping'}))},20000);
+try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}});
+function wsURL(c){return (location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/'+c}
+function connectWS(c){
+  const q=new URLSearchParams({name:me().name,photo:me().photo||''});
+  try{ws&&ws.close()}catch(e){}
+  ws=new WebSocket(wsURL(c)+'?'+q.toString());
+  ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(err){return}onMsg(d)};
+  ws.onclose=()=>{if(G&&G.winner==null)toast('Connection lost')};
+  keepAlive();
+}
+function onMsg(d){
+  if(d.a=='welcome'){myId=d.id;players=d.players;isHost=d.host===myId;go('lobby');lobby()}
+  else if(d.a=='lobby'){players=d.players;isHost=d.host===myId;if($('#lobby').classList.contains('on'))lobby()}
+  else if(d.a=='full'){toast('Room is full (4 players max)');leave();toHome()}
+  else if(d.a=='notfound'){toast('Room not found. Check the code');leave();toHome()}
+  else if(d.a=='start'){begin(d.players)}
+  else if(d.a=='act'){apply(d.o)}
+  else if(d.a=='left'){players=d.players;isHost=d.host===myId;if(!G)lobby();else toast(d.name+' left')}
+  else if(d.a=='rtc'){onRTC(d)}
+}
+async function createRoom(){
+  mode='on';players=[];isHost=true;
+  try{
+    const r=await fetch('/api/room',{method:'POST'});
+    const j=await r.json();
+    if(!j.code)throw 0;
+    code=j.code;connectWS(code);
+  }catch(e){toast('Could not create room. Try again')}
+}
+function joinRoom(){
+  const v=$('#jc').value.trim().toUpperCase();
+  if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');
+  mode='on';isHost=false;players=[];code=v;connectWS(code);
+}
+function lobby(){
+  $('#rc').textContent=code;
+  $('#pl').innerHTML=players.map((p,i)=>`<div class="pr">${p.photo?`<img class="av" src="${esc(p.photo)}" referrerpolicy="no-referrer">`:`<span class="av">${esc(p.name[0].toUpperCase())}</span>`}<span>${esc(p.name)}${p.id===myId?' (You)':''}</span>${i==0?'<em>Host</em>':''}</div>`).join('')+`<p class="mut">${players.length} of 4 players</p>`;
+  $('#sb').style.display=isHost?'':'none';
+  $('#lw').textContent=isHost?'● Room is live. Keep this screen open and start when 2 to 4 players have joined':'Waiting for the host to start…';
+}
+function startOnline(){
+  if(players.length<2)return toast('Need at least 2 players');
+  const sm={2:[0,2],3:[0,1,2],4:[0,1,2,3]}[players.length];
+  const pl=players.map((p,i)=>({...p,seat:sm[i]}));
+  if(ws&&ws.readyState==1)ws.send(JSON.stringify({a:'start',players:pl}));
+}
+function begin(pl){
+  players=pl;const nm=[],ph=[];
+  pl.forEach(p=>{nm[p.seat]=p.name;ph[p.seat]=p.photo});
+  stk=['home'];
+  const mine=pl.find(p=>p.id===myId);
+  initGame(pl.map(p=>p.seat).sort((a,b)=>a-b),nm,ph,mine?mine.seat:0);
+  voice();
+}
+// ---------- voice (WebRTC, signalled over the same WebSocket) ----------
+function voice(){
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
+  .then(s=>{micReal=true;s.getAudioTracks()[0].enabled=false;localStream=s;startRTC()})
+  .catch(()=>{toast('Mic not allowed. You can still listen');localStream=null;startRTC()});
+}
+function startRTC(){players.forEach(p=>{if(p.id===myId)return;if(myId<p.id)callPeer(p.id)})}
+async function callPeer(id){
+  const pc=newPC(id);
+  const offer=await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  sendRTC(id,{type:'offer',sdp:pc.localDescription});
+}
+function newPC(id){
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});
+  rtc[id]=pc;
+  pc.onicecandidate=e=>{if(e.candidate)sendRTC(id,{type:'ice',candidate:e.candidate})};
+  pc.ontrack=e=>{const a=auds[id]||(auds[id]=new Audio());a.srcObject=e.streams[0];a.muted=!!muted[id];a.play().catch(()=>{})};
+  if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  else pc.addTransceiver('audio',{direction:'recvonly'});
+  return pc;
+}
+function sendRTC(to,data){if(ws&&ws.readyState==1)ws.send(JSON.stringify({a:'rtc',to,data}))}
+async function onRTC(d){
+  const id=d.from,m=d.data,pc=rtc[id]||newPC(id);
+  try{
+    if(m.type==='offer'){await pc.setRemoteDescription(m.sdp);const ans=await pc.createAnswer();await pc.setLocalDescription(ans);sendRTC(id,{type:'answer',sdp:pc.localDescription})}
+    else if(m.type==='answer'){await pc.setRemoteDescription(m.sdp)}
+    else if(m.type==='ice'){await pc.addIceCandidate(m.candidate)}
+  }catch(e){}
+}
 document.addEventListener('click',()=>{Object.values(auds).forEach(a=>a.paused&&a.play().catch(()=>{}));ac&&ac.resume()});
-function togMic(){if(!micReal||!stream)return toast('Microphone not available');const t=stream.getAudioTracks()[0];t.enabled=!t.enabled;$('#mic').classList.toggle('off',!t.enabled);toast(t.enabled?'Mic on':'Mic off')}
-function sndPanel(){const o=players.filter(p=>p.id!=peer?.id);openM('<h2>Voice</h2>'+(o.length?o.map(p=>`<div class="pr"><span class="av" style="background:${C[p.seat]}">${esc(p.name[0].toUpperCase())}</span><span>${esc(p.name)}</span><button class="ib ${muted[p.id]?'off':''}" style="margin-left:auto" onclick="mute('${p.id}')"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button></div>`).join(''):'<p class="mut">No friends here</p>')+'<button class="btn g" onclick="closeM()">Done</button>')}
+function togMic(){if(!micReal||!localStream)return toast('Microphone not available');const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;$('#mic').classList.toggle('off',!t.enabled);toast(t.enabled?'Mic on':'Mic off')}
+function sndPanel(){const o=players.filter(p=>p.id!=myId);openM('<h2>Voice</h2>'+(o.length?o.map(p=>`<div class="pr"><span class="av" style="background:${C[p.seat]||'#5b3bd8'}">${esc(p.name[0].toUpperCase())}</span><span>${esc(p.name)}</span><button class="ib ${muted[p.id]?'off':''}" style="margin-left:auto" onclick="mute('${p.id}')"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button></div>`).join(''):'<p class="mut">No friends here</p>')+'<button class="btn g" onclick="closeM()">Done</button>')}
 function mute(id){muted[id]=!muted[id];if(auds[id])auds[id].muted=muted[id];sndPanel()}
 prof();
 </script></body></html>
