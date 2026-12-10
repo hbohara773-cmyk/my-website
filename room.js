@@ -75,7 +75,7 @@ export class Room {
 
     if (d.a === 'act') {
       // Game action from the host -> relay to everyone else.
-      this.broadcast({ a: 'act', o: d.o }, ws);
+      this.broadcast({ a: 'act', o: d.o, from: id }, ws);
       return;
     }
 
