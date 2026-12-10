@@ -93,8 +93,17 @@ export class Room {
     const host = players[0] && players[0].id;
 
     if (d.a === 'act') {
-      // Game action from the host -> relay to everyone else.
-      this.broadcast({ a: 'act', o: d.o, from: id }, ws);
+      if (id === host) {
+        this.broadcast({ a: 'act', o: d.o, from: id }, ws);
+      } else {
+        for (const s of this.state.getWebSockets()) {
+          const a = s.deserializeAttachment() || {};
+          if (a.id === host) {
+            try { s.send(JSON.stringify({ a: 'act', o: d.o, from: id })); } catch {}
+            break;
+          }
+        }
+      }
       return;
     }
 
