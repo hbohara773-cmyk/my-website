@@ -3,7 +3,56 @@ const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
 const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
 function next(g){if(g.winner!=null)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
-function pick(g){const s=cur(g);let best,bs=-1;for(const k of mv(g,s)){const p=g.t[s][k],np=p<0?0:p+g.roll;let sc=p/10+(p<0?60:0)+(np==56?80:0);if(np<=50){const a=abs(s,np);if(SAFE.includes(a))sc+=25;else if(g.seats.some(o=>o!=s&&g.t[o].some(q=>q>=0&&q<=50&&abs(o,q)==a)))sc+=100}if(sc>bs){bs=sc;best=k}}return best}
+function pick(g){const s=cur(g);let best,bs=-Infinity;
+for(const k of mv(g,s)){
+  const q=JSON.parse(JSON.stringify(g)),p0=q.t[s][k],before=q.t[s].slice();
+  const e=move(q,k),p=q.t[s][k];
+  let sc=0;
+
+  if(q.winner==s)sc+=10000;
+  if(q.fin.includes(s))sc+=5000;
+
+  sc+=p>=0?(p==56?700:p*3):-20;
+  if(p0<0)sc+=220;
+  if(p==56)sc+=900;
+  if(p<=50&&SAFE.includes(abs(s,p)))sc+=130;
+
+  const group=new Map();
+  q.t[s].forEach(v=>{if(v>=0&&v<=50){const a=abs(s,v);group.set(a,(group.get(a)||0)+1)}});
+  group.forEach((n,a)=>{if(n>=2)sc+=n==2?120:220});
+
+  if(e.cap&&e.cap.length){
+    for(const c of e.cap){if(c[0]!=s)sc+=350;else sc+=180}
+  }
+  if(!q.rolled&&q.turn==g.turn)sc+=260;
+  if(q.roll==6&&!q.rolled)sc+=180;
+
+  sc+=q.t[s].filter(v=>v==56).length*450;
+  sc+=q.fin.includes(s)?300:0;
+
+  for(const o of q.seats){
+    if(o==s)continue;
+    for(let j=0;j<4;j++){
+      const v=q.t[o][j];
+      if(v<0||v>50)continue;
+      const a=abs(o,v);
+      for(let d=1;d<=6;d++){
+        if(v+d>50)continue;
+        const target=abs(o,v+d);
+        q.t[s].forEach(own=>{
+          if(own>=0&&own<=50&&abs(s,own)==target&&!SAFE.includes(target)){
+            sc-=d==g.roll?150:70;
+          }
+        });
+      }
+    }
+  }
+
+  const risk=before.map(v=>v).filter(v=>v>=0&&v<=50).filter(v=>!SAFE.includes(abs(s,v))).length;
+  sc-=risk*8;
+  if(sc>bs){bs=sc;best=k}
+}
+return best}
 function move(g,k){const s=cur(g),r=g.roll,p0=g.t[s][k],cap=[];const at=(o,j)=>{const q=g.t[o][j];return q>=0&&q<=50?abs(o,q):-1};let lone=null;
 if(p0>=0&&p0<=50&&!SAFE.includes(abs(s,p0))){const a=abs(s,p0),m=[0,1,2,3].filter(j=>j!=k&&at(s,j)==a);if(m.length==1&&g.seats.some(o=>o!=s&&[0,1,2,3].filter(j=>at(o,j)==a).length>=2))lone=m[0]}
 const p=g.t[s][k]=p0<0?0:p0+r;
