@@ -3,56 +3,45 @@ const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
 const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
 function next(g){if(g.winner!=null)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
-function pick(g){const s=cur(g);let best,bs=-Infinity;
+function threatDice(g,s,p){
+if(p<0||p>50||SAFE.includes(abs(s,p)))return 0;
+const target=abs(s,p),dice=new Set();
+for(const o of g.seats){
+if(o==s||g.fin.includes(o))continue;
+for(const v of g.t[o]){
+if(v<0||v>50)continue;
+const d=(target-abs(o,v)+52)%52;
+if(d>=1&&d<=6&&v+d<=50)dice.add(d);
+}}
+return dice.size}
+function risk(g,s){
+return g.t[s].reduce((n,p)=>{
+if(p<0||p>50)return n;
+return n+threatDice(g,s,p)*(28+p*.8);
+},0)}
+function pawnValue(p){
+if(p<0)return 0;
+if(p==56)return 1000;
+return p*4+Math.max(0,p-40)**2*1.4}
+function pick(g){const s=cur(g),choices=[];
 for(const k of mv(g,s)){
-  const q=JSON.parse(JSON.stringify(g)),p0=q.t[s][k],before=q.t[s].slice();
-  const e=move(q,k),p=q.t[s][k];
-  let sc=0;
-
-  if(q.winner==s)sc+=10000;
-  if(q.fin.includes(s))sc+=5000;
-
-  sc+=p>=0?(p==56?700:p*3):-20;
-  if(p0<0)sc+=220;
-  if(p==56)sc+=900;
-  if(p<=50&&SAFE.includes(abs(s,p)))sc+=130;
-
-  const group=new Map();
-  q.t[s].forEach(v=>{if(v>=0&&v<=50){const a=abs(s,v);group.set(a,(group.get(a)||0)+1)}});
-  group.forEach((n,a)=>{if(n>=2)sc+=n==2?120:220});
-
-  if(e.cap&&e.cap.length){
-    for(const c of e.cap){if(c[0]!=s)sc+=350;else sc+=180}
-  }
-  if(!q.rolled&&q.turn==g.turn)sc+=260;
-  if(q.roll==6&&!q.rolled)sc+=180;
-
-  sc+=q.t[s].filter(v=>v==56).length*450;
-  sc+=q.fin.includes(s)?300:0;
-
-  for(const o of q.seats){
-    if(o==s)continue;
-    for(let j=0;j<4;j++){
-      const v=q.t[o][j];
-      if(v<0||v>50)continue;
-      const a=abs(o,v);
-      for(let d=1;d<=6;d++){
-        if(v+d>50)continue;
-        const target=abs(o,v+d);
-        q.t[s].forEach(own=>{
-          if(own>=0&&own<=50&&abs(s,own)==target&&!SAFE.includes(target)){
-            sc-=d==g.roll?150:70;
-          }
-        });
-      }
-    }
-  }
-
-  const risk=before.map(v=>v).filter(v=>v>=0&&v<=50).filter(v=>!SAFE.includes(abs(s,v))).length;
-  sc-=risk*8;
-  if(sc>bs){bs=sc;best=k}
+const q=JSON.parse(JSON.stringify(g)),p0=q.t[s][k],beforeRisk=risk(q,s);
+const e=move(q,k),p=q.t[s][k];
+let sc=pawnValue(p)-pawnValue(p0);
+if(q.winner==s)sc+=100000;
+if(q.fin.includes(s)&&!g.fin.includes(s))sc+=3000;
+if(p0<0)sc+=220;
+if(p==56)sc+=450;
+if(p<=50&&SAFE.includes(abs(s,p)))sc+=90;
+if(e.cap&&e.cap.length)for(const c of e.cap)sc+=c[0]==s?180:420+(c[2]>=0?c[2]*2:0);
+if(!q.rolled&&q.turn==g.turn)sc+=260;
+sc+=beforeRisk-risk(q,s);
+choices.push([k,sc]);
 }
-return best}
+if(!choices.length)return;
+const best=Math.max(...choices.map(([,sc])=>sc));
+const near=choices.filter(([,sc])=>sc>=best-10);
+return near[Math.random()*near.length|0][0]}
 function move(g,k){const s=cur(g),r=g.roll,p0=g.t[s][k],cap=[];const at=(o,j)=>{const q=g.t[o][j];return q>=0&&q<=50?abs(o,q):-1};let lone=null;
 if(p0>=0&&p0<=50&&!SAFE.includes(abs(s,p0))){const a=abs(s,p0),m=[0,1,2,3].filter(j=>j!=k&&at(s,j)==a);if(m.length==1&&g.seats.some(o=>o!=s&&[0,1,2,3].filter(j=>at(o,j)==a).length>=2))lone=m[0]}
 const p=g.t[s][k]=p0<0?0:p0+r;
@@ -98,9 +87,8 @@ const g=JSON.parse(JSON.stringify(G)),ev=o.a=='roll'?(g.rolled?[]:roll(g)):[move
 function tapDice(p){if(!G||(p!==undefined&&p!==cur(G)))return;if(mine()&&!G.rolled)act({a:'roll'})}
 cv.onclick=e=>{if(!mine()||!G.rolled||busy)return;const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*15,py=(e.clientY-b.top)/b.height*15,ms=mv(G,cur(G));
 const near=ms.map(k=>{const[a,c]=pos(cur(G),k);return[Math.hypot(a-px,c-py),k]}).sort((a,b)=>a[0]-b[0])[0];if(near&&near[0]<1)act({a:'move',k:near[1]})};
-function enter(){show('game');$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';if(!history.state)history.pushState(1,'');
+function enter(){show('game');$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';
 try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
-onpopstate=()=>{if(G&&G.winner==null){history.pushState(1,'');askLeave()}else leave()};
 function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the game?</h2><button class="btn" onclick="leave()">Leave</button><button class="btn" onclick="closeM()">Stay</button>')}
 function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home')}
 function again(){send({a:'start'})}
