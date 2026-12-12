@@ -1,4 +1,6 @@
 // ---- engine (same rules as room.js) ----
+window.onerror=(m,s,l)=>{try{toast('ERR: '+m+' @'+l)}catch(e){}};
+window.addEventListener('unhandledrejection',e=>{try{toast('ERR: '+(e.reason&&e.reason.message||e.reason))}catch(x){}});
 const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
 const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
