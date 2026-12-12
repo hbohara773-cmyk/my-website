@@ -11,7 +11,7 @@ function onMsg(d){
 if(d.a=='welcome'||d.a=='lobby'){if(d.id){myId=d.id;sent=false;store('room',code)}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
 else if(d.a=='state'){if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
 else if(d.a=='pong')$('#ping').textContent=Date.now()-d.t+' ms';
-else{toast({full:'Room is full',notfound:'Room not found',started:'Game already started'}[d.a]||'Error');leave()}}
+else{toast({full:'Room is full',notfound:'Room not found',started:'Game already started'}[d.a]||'Error');if(mode=='on')leave()}}
 function lobby(){$('#rc').textContent=code;$('#pl').innerHTML=players.map((p,i)=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${i==0?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${players.length}/4</p>`;$('#sb').style.display=host===myId?'':'none'}
 function begin(c){mode='on';code=c;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
 async function createRoom(){try{const j=await(await fetch('/api/room',{method:'POST'})).json();if(!j.code)throw 0;begin(j.code)}catch(e){toast('Could not create room')}}
@@ -45,5 +45,4 @@ function micOff(){[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.g
 function friends(){openM('<h2>Friends’ voices</h2>'+players.filter(p=>p.id!==myId).map(p=>`<button class="btn" onclick="mute('${esc(p.id)}')">${muted[p.id]?'🔇':'🔊'} ${esc(p.name)}</button>`).join('')+'<button class="btn" onclick="closeM()">Done</button>')}
 function mute(id){muted[id]=!muted[id];send({a:'mute',id,on:muted[id]});friends()}
 // rejoin after the browser reloads the page
-if(store('room'))begin(store('room'));
 function act(a){if(!G||!ws||ws.readyState!=1)return;send({a:'act',act:a})}
