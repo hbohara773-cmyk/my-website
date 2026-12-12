@@ -1,6 +1,4 @@
 // ---- engine (same rules as room.js) ----
-window.onerror=(m,s,l)=>{try{toast('ERR: '+m+' @'+l)}catch(e){}};
-window.addEventListener('unhandledrejection',e=>{try{toast('ERR: '+(e.reason&&e.reason.message||e.reason))}catch(x){}});
 const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
 const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
@@ -29,10 +27,10 @@ if(e.e=='miss'){toast(G.names[e.s]+' missed a turn');await wait(300)}}
 }catch(err){console.error(err)}
 const out=m.ev.find(e=>e.e=='out');if(out){snd('out');toast(m.g.names[out.s]+(out.why=='time'?' is out (time up)':' left'))}
 if(G!==g0)continue;
-const turned=!G||cur(G)!=cur(m.g)||(!m.ev.length&&m.g.t.flat().every(v=>v<0)),ended=m.g.winner!=null&&(!G||G.winner==null);
+const ended=m.g.winner!=null&&(!G||G.winner==null);
 G=JSON.parse(JSON.stringify(m.g));dlAt=G.dl?performance.now()+Math.min(10000,G.dl-m.now):0;
 if(mode=='on'&&G.winner==null)closeIfFinal();
-die(G.roll,G.rolled?cur(G):cur(G));if(ended)final()}
+die(G.roll,cur(G));if(ended)final()}
 busy=false;sent=false;ui()}
 const mine=()=>G&&(mode=='cpu'?hum.includes(cur(G)):cur(G)===mySeat);
 function closeIfFinal(){if($('#mb').dataset.f){delete $('#mb').dataset.f;closeM()}}
@@ -58,8 +56,3 @@ function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the gam
 function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home')}
 function again(){send({a:'start'})}
 function final(){snd('win');const me=mode=='on'?mySeat:hum[0],rk=G.fin.indexOf(me)+1;save('hbhist',[{d:Date.now(),m:mode=='on'?'Friends':'Offline',r:rk==1?'Won':rk?'Rank '+rk:'Left'},...load('hbhist',[])].slice(0,500));openM(`<h1>🏆</h1>${G.fin.map((s,i)=>`<p style="color:${C[s]};font-size:21px;font-weight:700">${medal(i)} ${ORD[i]} · ${esc(G.names[s])}</p>`).join('')}<p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
-function dbgTap(i){toast('tap '+i+' cur='+(G?cur(G):'-')+' mine='+(G?mine():'-')+' rolled='+(G?G.rolled:'-')+' busy='+busy+' sent='+sent);tapDice(i)}
-for(let i=0;i<4;i++){const e=$('#d'+i);if(e)e.onclick=()=>dbgTap(i)}
-const dg=$('#dice');if(dg)dg.onclick=()=>dbgTap(cur(G));
-const _act=act;
-act=function(o){let err='';try{_act(o)}catch(e){err=' ERR:'+e.message}toast('mode='+mode+' G='+!!G+' busy='+busy+' sent='+sent+' Q='+Q.length+' roll='+(G&&G.roll)+' rolled='+(G&&G.rolled)+err)};
