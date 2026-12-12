@@ -1,6 +1,12 @@
 const AN={};
 function posP(s,k,p){if(p<0){const b=BO[s];return[b[0]+[1.9,4.1][k%2],b[1]+[1.7,3.7][k>>1]]}if(p<=50){const c=T[abs(s,p)];return[c[0]+.5,c[1]+.5]}if(p<56){const c=HC(s,p-51);return[c[0]+.5,c[1]+.5]}return[[6.6,7.5],[7.5,6.6],[8.4,7.5],[7.5,8.4]][s]}
 const pos=(s,k)=>posP(s,k,G.t[s][k]);
+function stackSlot(n,j){
+if(n<2)return[0,0,1];
+const cols=Math.ceil(Math.sqrt(n)),rows=Math.ceil(n/cols),gap=.84/cols;
+const scale=n<5?.48:n<10?.34:.26,gapY=.84/rows;
+return[(j%cols-(cols-1)/2)*gap,(Math.floor(j/cols)-(rows-1)/2)*gapY,scale]
+}
 const FP=[];
 function glide(s,k,from,d,dir=1){AN[s+'-'+k]={dir,from,t0:performance.now(),d}}
 const dieEl=s=>mode=='cpu'?$('#d'+s):$('#dice');
@@ -24,12 +30,12 @@ for(const[fa,fb,fs,ft]of FP){x.globalAlpha=.5*Math.max(0,1-(t-ft)/650);x.fillSty
 const order=[...L.keys()].sort((p,q)=>!!AN[L[p].i+'-'+L[p].k]-!!AN[L[q].i+'-'+L[q].k]);
 order.forEach(n=>{const o=L[n],g=grp[o.key],c=g.length,j=g.indexOf(n),id=o.i+'-'+o.k;let an=AN[id],a=o.a,b=o.b;
 if(an&&t-an.t0>=an.d){delete AN[id];an=0}
-const r=s*.46*(c>1&&!an?.72:1),off=c>1&&!an?(j-(c-1)/2)*s*.32:0;
+const[ox,oy,scale]=an?[0,0,1]:stackSlot(c,j),r=s*.46*scale;
 let h=0;if(an){for(const[lag,al]of[[70,.12],[35,.26]]){const[pa,pb,ph]=along(an,t-lag,o.a,o.b);x.globalAlpha=al;pawn(pa*s,(pb-ph)*s-s*.05,r*.92,o.i,0,t)}x.globalAlpha=1;
 [a,b,h]=along(an,t,o.a,o.b);const k=1-Math.min(.5,h*1.8);x.save();x.shadowColor=an.pts?'#000':C[o.i];x.shadowBlur=s*.6;x.fillStyle='rgba(0,0,0,'+.6*k+')';x.beginPath();x.ellipse(a*s+h*s*.5,b*s+s*.3,r*k*1.1,r*.4*k,0,0,7);x.fill();x.restore()}
 const p=G.t[o.i][o.k],glow=!an&&mine()&&!busy&&G.winner==null&&o.i==cur(G)&&G.rolled&&ms.includes(o.k);
 // white glow on coloured squares, deep colour on white ones
-const px=a*s+off,py=(b-h)*s-s*.05;x.save();
+const px=a*s+ox*s,py=(b-h)*s+oy*s-s*.05;x.save();
 if(an&&!an.pts){const u=Math.max(0,Math.min(1,(t-an.t0)/an.d)),w=Math.sin(u*Math.PI),sq=u>.8?(1-u)*5:u<.2?u*5:1;x.translate(px,py+r*.8);x.rotate(an.dir*w*.24);x.scale(1+(1-sq)*.14,1-(1-sq)*.16);x.translate(-px,-py-r*.8)}
 pawn(px,py,r,o.i,glow?(p>50||p==0?'#fff':D[o.i]):0,t);x.restore()})}
 function along(an,t,a,b){const u=Math.max(0,Math.min(1,(t-an.t0)/an.d));
