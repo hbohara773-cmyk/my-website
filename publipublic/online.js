@@ -1,18 +1,18 @@
 // ---------- online ----------
 function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 function connect(){clearTimeout(retry);if(!code)return;const old=ws;ws=null;try{old&&old.close()}catch(e){}
-const w=ws=new WebSocket(`${location.protocol=='https:'?'wss':'ws'}://${location.host}/ws/${code}?`+new URLSearchParams({name:myName(),pid}));
+const w=ws=new WebSocket(`${location.protocol=='https'?'wss':'ws'}://${location.host}/ws/${code}?`+new URLSearchParams({name:myName(),pid}));
 w.binaryType='arraybuffer';lastPong=Date.now();
 w.onmessage=e=>{if(w!==ws)return;lastPong=Date.now();if(typeof e.data!='string')return play(e.data);try{onMsg(JSON.parse(e.data))}catch(err){console.error(err)}};
-w.onclose=()=>{if(w!==ws||!code)return;sent=false;$('#ping').textContent='Reconnecting…';retry=setTimeout(connect,1500)}}
+w.onclose=()=>{if(w!==ws||!code)return;sent=false;const p=$('#ping');if(p)p.textContent='Reconnecting…';retry=setTimeout(connect,1500)}}
 setInterval(()=>{if(!code||!ws)return;if(ws.readyState<2&&Date.now()-lastPong>15000)return connect();send({a:'ping',t:Date.now()})},4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code){lastPong=Date.now()-11000;if(!ws||ws.readyState>1)connect();else send({a:'ping',t:Date.now()});audio()}});
 function onMsg(d){
 if(d.a=='welcome'||d.a=='lobby'){if(d.id){myId=d.id;sent=false;store('room',code)}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
 else if(d.a=='state'){if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
-else if(d.a=='pong')$('#ping').textContent=Date.now()-d.t+' ms';
+else if(d.a=='pong'){const p=$('#ping');if(p)p.textContent=Date.now()-d.t+' ms'}
 else{toast({full:'Room is full',notfound:'Room not found',started:'Game already started'}[d.a]||'Error');if(mode=='on')leave()}}
-function lobby(){$('#rc').textContent=code;$('#pl').innerHTML=players.map((p,i)=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${i==0?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${players.length}/4</p>`;$('#sb').style.display=host===myId?'':'none'}
+function lobby(){const rc=$('#rc');if(rc)rc.textContent=code;const pl=$('#pl');if(pl)pl.innerHTML=players.map((p,i)=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${i==0?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${players.length}/4</p>`;const sb=$('#sb');if(sb)sb.style.display=host===myId?'':'none'}
 function begin(c){mode='on';code=c;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
 async function createRoom(){try{const j=await(await fetch('/api/room',{method:'POST'})).json();if(!j.code)throw 0;begin(j.code)}catch(e){toast('Could not create room')}}
 function joinRoom(){const v=$('#jc').value.trim();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');begin(v)}
@@ -41,8 +41,6 @@ const low=ws.bufferedAmount>4000?1:0,r=a.sampleRate/(low?8000:16000),o=new Float
 for(let i=0;i<o.length;i++){let t=0,n=0;for(let j=Math.floor(i*r);j<Math.floor((i+1)*r);j++){t+=pend[j];n++}o[i]=t/(n||1)}
 pend.splice(0,Math.floor(o.length*r));ws.send(encode(o,low))};
 $('#mic').textContent='🎤 Mic'}
-function micOff(){[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];$('#mic').textContent='🔇 Mic'}
+function micOff(){[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];const m=$('#mic');if(m)m.textContent='🔇 Mic'}
 function friends(){openM('<h2>Friends’ voices</h2>'+players.filter(p=>p.id!==myId).map(p=>`<button class="btn" onclick="mute('${esc(p.id)}')">${muted[p.id]?'🔇':'🔊'} ${esc(p.name)}</button>`).join('')+'<button class="btn" onclick="closeM()">Done</button>')}
 function mute(id){muted[id]=!muted[id];send({a:'mute',id,on:muted[id]});friends()}
-// rejoin after the browser reloads the page
-function act(a){if(!G||!ws||ws.readyState!=1)return;send({a:'act',act:a})}
