@@ -58,3 +58,6 @@ function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the gam
 function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home')}
 function again(){send({a:'start'})}
 function final(){snd('win');const me=mode=='on'?mySeat:hum[0],rk=G.fin.indexOf(me)+1;save('hbhist',[{d:Date.now(),m:mode=='on'?'Friends':'Offline',r:rk==1?'Won':rk?'Rank '+rk:'Left'},...load('hbhist',[])].slice(0,500));openM(`<h1>🏆</h1>${G.fin.map((s,i)=>`<p style="color:${C[s]};font-size:21px;font-weight:700">${medal(i)} ${ORD[i]} · ${esc(G.names[s])}</p>`).join('')}<p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
+function dbgTap(i){toast('tap '+i+' cur='+(G?cur(G):'-')+' mine='+(G?mine():'-')+' rolled='+(G?G.rolled:'-')+' busy='+busy+' sent='+sent);tapDice(i)}
+for(let i=0;i<4;i++){const e=$('#d'+i);if(e)e.onclick=()=>dbgTap(i)}
+const dg=$('#dice');if(dg)dg.onclick=()=>dbgTap(cur(G));
