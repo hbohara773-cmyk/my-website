@@ -46,3 +46,4 @@ function friends(){openM('<h2>Friends’ voices</h2>'+players.filter(p=>p.id!==m
 function mute(id){muted[id]=!muted[id];send({a:'mute',id,on:muted[id]});friends()}
 // rejoin after the browser reloads the page
 if(store('room'))begin(store('room'));
+function act(a){if(!G||!ws||ws.readyState!=1)return;send({a:'act',act:a})}
