@@ -8,9 +8,16 @@ let x=ctx;
 let G=null,mode,mySeat,code='',myId='',players=[],host='',ws=null,pid,Q=[],busy=false,sent=false,hum=[],dlAt=0,lastPong=0,K=1,retry,botT,wl;
 function store(k,v){try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),2000)}
-function show(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id==id))}
-function openM(h){$('#mb').innerHTML=h;$('#modal').classList.add('on')}
+const HOME='home';
+let nav=[];
+function snap(){return {s:(document.querySelector('.scr.on')||{}).id,m:$('#modal').classList.contains('on')?[...$('#mb').childNodes]:null,b:$('#app').classList.contains('blur')}}
+function push(v){nav.push(v);history.pushState(nav.length,'')}
+function paint(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id==id))}
+function show(id){const c=snap();if(id==HOME)nav=[];else if(c.s&&c.s!=id)push(c);paint(id)}
+function openM(h){const c=snap();$('#mb').innerHTML=h;$('#modal').classList.add('on');if(!(c.m&&c.m[0]?.textContent==$('#mb').firstChild?.textContent))push(c)}
 function closeM(){$('#app').classList.remove('blur');$('#modal').classList.remove('on')}
+addEventListener('popstate',()=>{const v=nav.pop(),c=snap();if(!v||(v.s==c.s&&!v.m&&!c.m)){history.back();return}
+paint(v.s);if(v.m){$('#mb').replaceChildren(...v.m);$('#modal').classList.add('on')}else $('#modal').classList.remove('on');$('#app').classList.toggle('blur',v.b)})
 function online(){openM('<h2>🌐 Online match</h2><p>Matching with online players needs a server update. Coming soon.</p><button class="btn" onclick="closeM()">OK</button>')}
 // fits every screen, including "desktop site"
 let fw=0,fh=0;
