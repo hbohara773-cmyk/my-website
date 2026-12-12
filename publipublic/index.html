@@ -1,15 +1,37 @@
-<!doctype html><html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>HB Ludo</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#080316;color:#fff;font:18px system-ui;text-align:center;padding:24px;box-sizing:border-box}</style></head><body><p id="status">HB Ludo लोड हुँदैछ…</p><script>
-(async()=>{
-  const source='https://raw.githubusercontent.com/hbohara773-cmyk/my-website/7d06399431685cd322fafafa77ddabef71432c76/publipublic/index.html';
-  try{
-    const response=await fetch(source,{cache:'no-store'});
-    if(!response.ok) throw new Error('पुरानो HTML फाइल भेटिएन');
-    let html=await response.text();
-    html=html.replace(/(id="d([0-3])" onclick=")tapDice\(\)/g,'$1tapDice($2)');
-    html=html.replace(/function tapDice\(\)\{[^}]*\}/,'function tapDice(seat){if(!G||busy||sent||G.winner!=null)return;const activeSeat=cur(G);if(seat!==undefined&&seat!==activeSeat)return;if(!mine()||G.rolled)return;act({a:\'roll\'})}');
-    html=html.replace(/function fit\(\)\{[^}]*\}\s*addEventListener\('resize',fit\);fit\(\);/,`function fit(){const vv=window.visualViewport,w=vv?.width||innerWidth,h=vv?.height||innerHeight;K=Math.min(w/400,h/660);const a=$('#app');a.style.top=(vv?.offsetTop||0)+'px';a.style.height=h/K+'px';a.style.transform='translateX(-50%) scale('+K+')';cv.width=cv.height=Math.round(Math.min(1140,380*K*(devicePixelRatio||1)))}addEventListener('resize',fit);addEventListener('orientationchange',fit);if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);fit();`);
-    if(!html.includes('tapDice(0)')||!html.includes('function tapDice(seat)')||!html.includes('visualViewport')) throw new Error('अपडेट लागू भएन');
-    document.open();document.write(html);document.close();
-  }catch(error){document.getElementById('status').textContent='HB Ludo लोड हुन सकेन। इन्टरनेट जडान जाँचेर फेरि खोल्नुहोस्।';console.error(error)}
-})();
-</script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="only light"><meta name="darkreader-lock">
+<title>HB Ludo</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=1">
+</head><body><div id="app">
+<div id="home" class="scr on">
+<button id="me" onclick="profile()"><span id="av"></span></button>
+<div class="logo"><span style="color:#ff2d75">L<em class="hb">HB</em></span><span style="color:#39ff88;animation-delay:.2s">U</span><span style="color:#ffe53b;animation-delay:.4s">D</span><span style="color:#1fd6ff;animation-delay:.6s">O</span></div>
+<p>Roll. Race. Rule the board.</p>
+<div class="dock"><button class="mode" style="--n:#ff2d95" onclick="offline()"><i>🎲</i>Offline</button><button class="mode" style="--n:#8b3dff" onclick="show('room')"><i>👥</i>Friends</button><button class="mode" style="--n:#00bcd4" onclick="online()"><i>🌐</i>Online</button></div>
+<button class="tour" onclick="show('tour')"><svg viewBox="0 0 24 24" fill="#ffd45a"><path d="M7 3h10v2h3v3a4 4 0 0 1-3.4 4A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 7.4 12 4 4 0 0 1 4 8V5h3zm-1 4v1a2 2 0 0 0 1 1.7V7zm11 0v2.700A2 2 0 0 0 18 8V7z"/></svg><span>Tournament</span><b>›</b></button>
+<a href="https://www.facebook.com/harish.bohara.701838" target="_blank" rel="noopener" style="color:#8ff;font-size:13px">Developer: Facebook</a>
+</div>
+<div id="tour" class="scr"><div class="row"><button class="ib" onclick="show('home')">←</button><h2>Tournament</h2></div>
+<div class="card" style="margin-top:70px;align-items:center"><svg width="110" height="110" viewBox="0 0 24 24" fill="#ffd45a"><path d="M7 3h10v2h3v3a4 4 0 0 1-3.4 4A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 7.4 12 4 4 0 0 1 4 8V5h3zm-1 4v1a2 2 0 0 0 1 1.7V7zm11 0v2.700A2 2 0 0 0 18 8V7z"/></svg><h2>Coming soon</h2><p>Ludo tournaments are on the way.</p></div></div>
+<div id="room" class="scr"><div class="row"><button class="ib" onclick="show('home')">←</button><h2>Play with Friends</h2></div>
+<button class="big" style="background:#6d45d8" onclick="createRoom()">✨ Create Room</button>
+<div class="card"><input id="jc" maxlength="6" placeholder="Room ID (HB....)" autocapitalize="characters" autocomplete="off" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"><button class="btn" onclick="joinRoom()">Join</button></div></div>
+<div id="lobby" class="scr"><div class="row"><button class="ib" onclick="leave()">←</button><h2>Room</h2></div>
+<div class="card">Share this code<b id="rc" style="font-size:42px;color:#f7c815;letter-spacing:5px"></b><button class="btn" onclick="navigator.clipboard.writeText(code);toast('Code copied')">Copy code</button></div>
+<div class="card" id="pl"></div><button class="btn" id="sb" onclick="send({a:'start'})">Start game</button></div>
+<div id="game" class="scr"><div class="row" style="justify-content:space-between"><div><button class="ib" id="mic" onclick="togMic()">🔇 Mic</button> <button class="ib" id="fr" onclick="friends()">👥</button></div><span id="ping"></span><button class="ib" onclick="askLeave()">✕</button></div>
+<div class="pods"><div class="pod" id="p0" style="--n:#ff2d55"><div class="slot"><div class="die" id="d0" onclick="tapDice(0)"></div></div><div class="meta"></div></div><div class="pod r" id="p1" style="--n:#2dff7a"><div class="slot"><div class="die" id="d1" onclick="tapDice(1)"></div></div><div class="meta"></div></div></div><canvas id="cv"></canvas><div class="pods"><div class="pod" id="p3" style="--n:#29b6ff"><div class="slot"><div class="die" id="d3" onclick="tapDice(3)"></div></div><div class="meta"></div></div><div class="pod r" id="p2" style="--n:#ffe53b"><div class="slot"><div class="die" id="d2" onclick="tapDice(2)"></div></div><div class="meta"></div></div></div><div id="dice" class="die" onclick="tapDice()"></div><div id="tl"></div></div>
+<div id="modal"><div class="card" id="mb" style="background:#2c1a66"></div></div><div id="toast"></div>
+</div>
+  <script>onerror=(m,u,l)=>alert(m+"\n"+(u||'').split('/').pop()+":"+l)</script>
+  <script>onerror=(m,u,l)=>alert(m+"\n"+(u||'').split('/').pop()+":"+l)</script>
+<script src="home.js?v=1"></script>
+<script src="sound.js?v=1"></script>
+<script src="profile.js?v=1"></script>
+<script src="board.js?v=1"></script>
+<script src="pieces.js?v=1"></script>
+<script src="game.js?v=3"></script>
+<script src="online.js?v=1"></script>
+</body></html>
