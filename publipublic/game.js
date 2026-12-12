@@ -1,5 +1,5 @@
 // ---- engine (same rules as room.js) ----
-const ORD=['1st','2nd','3rd','4th'],medal=r=>r<3?['🥇','🥈','🥉'][r]:'4th';
+const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
 const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
 function next(g){if(g.winner!=null)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
@@ -55,4 +55,4 @@ onpopstate=()=>{if(G&&G.winner==null){history.pushState(1,'');askLeave()}else le
 function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the game?</h2><button class="btn" onclick="leave()">Leave</button><button class="btn" onclick="closeM()">Stay</button>')}
 function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home')}
 function again(){send({a:'start'})}
-function final(){snd('win');const me=mode=='on'?mySeat:hum[0],rk=G.fin.indexOf(me)+1;save('hbhist',[{d:Date.now(),m:mode=='on'?'Friends':'Offline',r:rk==1?'Won':rk?'Rank '+rk:'Left'},...load('hbhist',[])].slice(0,20));openM(`<h1>🏆</h1>${G.fin.map((s,i)=>`<p style="color:${C[s]};font-size:21px;font-weight:700">${medal(i)} ${ORD[i]} · ${esc(G.names[s])}</p>`).join('')}<p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
+function final(){snd('win');const me=mode=='on'?mySeat:hum[0],rk=G.fin.indexOf(me)+1;save('hbhist',[{d:Date.now(),m:mode=='on'?'Friends':'Offline',r:rk==1?'Won':rk?'Rank '+rk:'Left'},...load('hbhist',[])].slice(0,500));openM(`<h1>🏆</h1>${G.fin.map((s,i)=>`<p style="color:${C[s]};font-size:21px;font-weight:700">${medal(i)} ${ORD[i]} · ${esc(G.names[s])}</p>`).join('')}<p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
