@@ -61,3 +61,5 @@ function final(){snd('win');const me=mode=='on'?mySeat:hum[0],rk=G.fin.indexOf(m
 function dbgTap(i){toast('tap '+i+' cur='+(G?cur(G):'-')+' mine='+(G?mine():'-')+' rolled='+(G?G.rolled:'-')+' busy='+busy+' sent='+sent);tapDice(i)}
 for(let i=0;i<4;i++){const e=$('#d'+i);if(e)e.onclick=()=>dbgTap(i)}
 const dg=$('#dice');if(dg)dg.onclick=()=>dbgTap(cur(G));
+const _act=act;
+act=function(o){let err='';try{_act(o)}catch(e){err=' ERR:'+e.message}toast('mode='+mode+' G='+!!G+' busy='+busy+' sent='+sent+' Q='+Q.length+' roll='+(G&&G.roll)+' rolled='+(G&&G.rolled)+err)};
