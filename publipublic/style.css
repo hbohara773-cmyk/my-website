@@ -65,3 +65,8 @@ input,#nm{border-color:#0ef;background:#0d0626;box-shadow:0 0 12px rgba(0,238,25
 .tour{display:flex;align-items:center;gap:14px;text-align:left}.tour svg{width:40px;height:40px;flex:none;filter:drop-shadow(0 0 8px #ffc83d)}.tour span{flex:1;font-size:22px}
 html,body{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;touch-action:manipulation}
 .scr{overflow-x:hidden}
+/* profile popup only */
+#mb:has(#pv){min-height:660px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-evenly}
+#mb:has(#pv)>div:first-of-type{margin:0 auto!important}
+#pv .av{width:104px!important;height:104px!important;box-sizing:border-box;margin:0!important;padding:0!important;font-size:40px!important;border-radius:50%;display:flex;align-items:center;justify-content:center;object-fit:cover;object-position:center;border:3px solid #0ef!important;box-shadow:0 0 10px #0ef,0 0 22px #0ef,0 0 34px #f0c,inset 0 0 10px #0ef!important}
+#pv+span{width:32px!important;height:32px!important;font-size:0!important;right:0!important;bottom:0!important;border:2px solid #120a33;background:#0ef url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2306021a' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='3'/%3E%3Ccircle cx='9' cy='10' r='1.6'/%3E%3Cpath d='M4 18l5-5 3 3 3-4 5 6'/%3E%3C/svg%3E") center/18px no-repeat!important}
