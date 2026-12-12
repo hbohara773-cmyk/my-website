@@ -5,42 +5,62 @@ const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.
 function next(g){if(g.winner!=null)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
 function threatDice(g,s,p){
 if(p<0||p>50||SAFE.includes(abs(s,p)))return 0;
+const ownAt=g.seats.reduce((n,o)=>n+(o==s?g.t[o].filter(v=>v>=0&&v<=50&&abs(o,v)==abs(s,p)).length:0),0);
+if(ownAt>1)return 0;
 const target=abs(s,p),dice=new Set();
 for(const o of g.seats){
 if(o==s||g.fin.includes(o))continue;
+if(g.t[o].filter(v=>v>=0&&v<=50&&abs(o,v)==target).length>1)continue;
 for(const v of g.t[o]){
 if(v<0||v>50)continue;
 const d=(target-abs(o,v)+52)%52;
 if(d>=1&&d<=6&&v+d<=50)dice.add(d);
 }}
 return dice.size}
-function risk(g,s){
-return g.t[s].reduce((n,p)=>{
-if(p<0||p>50)return n;
-return n+threatDice(g,s,p)*(28+p*.8);
-},0)}
 function pawnValue(p){
 if(p<0)return 0;
-if(p==56)return 1000;
-return p*4+Math.max(0,p-40)**2*1.4}
+if(p==56)return 1500;
+return 100+p*6+Math.max(0,p-38)**2*1.7}
+function seatValue(g,s){
+let score=0;const groups=new Map();
+for(const p of g.t[s]){
+if(p<0)continue;
+score+=pawnValue(p);
+if(p<=50){
+const a=abs(s,p),key=SAFE.includes(a)?'safe:'+a:'track:'+a;
+groups.set(key,(groups.get(key)||0)+1);
+score-=threatDice(g,s,p)/6*(pawnValue(p)*.75+90);
+}}
+for(const n of groups.values())if(n>1)score+=(n-1)*45;
+return score}
+function positionValue(g,s){
+return seatValue(g,s)-g.seats.reduce((n,o)=>o==s?n:n+seatValue(g,o)*.4,0)}
+function extraTurnValue(g,s,base){
+if(cur(g)!=s||g.rolled||g.winner!=null)return 0;
+let total=0;
+for(let r=1;r<=6;r++){
+const q=JSON.parse(JSON.stringify(g));q.roll=r;q.rolled=true;
+const moves=mv(q,s);let best=0;
+for(const k of moves){
+const nextState=JSON.parse(JSON.stringify(q));move(nextState,k);
+best=Math.max(best,positionValue(nextState,s)-base);
+}
+total+=best/6;
+}
+return total}
 function pick(g){const s=cur(g),choices=[];
 for(const k of mv(g,s)){
-const q=JSON.parse(JSON.stringify(g)),p0=q.t[s][k],beforeRisk=risk(q,s);
-const e=move(q,k),p=q.t[s][k];
-let sc=pawnValue(p)-pawnValue(p0);
+const q=JSON.parse(JSON.stringify(g)),before=positionValue(q,s);
+const e=move(q,k);
+let sc=positionValue(q,s)-before;
 if(q.winner==s)sc+=100000;
-if(q.fin.includes(s)&&!g.fin.includes(s))sc+=3000;
-if(p0<0)sc+=220;
-if(p==56)sc+=450;
-if(p<=50&&SAFE.includes(abs(s,p)))sc+=90;
-if(e.cap&&e.cap.length)for(const c of e.cap)sc+=c[0]==s?180:420+(c[2]>=0?c[2]*2:0);
-if(!q.rolled&&q.turn==g.turn)sc+=260;
-sc+=beforeRisk-risk(q,s);
+if(e.cap&&e.cap.length)for(const c of e.cap)sc+=c[0]==s?-120:180;
+if(!q.rolled&&cur(q)==s)sc+=260+extraTurnValue(q,s,positionValue(q,s))*.55;
 choices.push([k,sc]);
 }
 if(!choices.length)return;
 const best=Math.max(...choices.map(([,sc])=>sc));
-const near=choices.filter(([,sc])=>sc>=best-10);
+const near=choices.filter(([,sc])=>sc>=best-4);
 return near[Math.random()*near.length|0][0]}
 function move(g,k){const s=cur(g),r=g.roll,p0=g.t[s][k],cap=[];const at=(o,j)=>{const q=g.t[o][j];return q>=0&&q<=50?abs(o,q):-1};let lone=null;
 if(p0>=0&&p0<=50&&!SAFE.includes(abs(s,p0))){const a=abs(s,p0),m=[0,1,2,3].filter(j=>j!=k&&at(s,j)==a);if(m.length==1&&g.seats.some(o=>o!=s&&[0,1,2,3].filter(j=>at(o,j)==a).length>=2))lone=m[0]}
