@@ -1,327 +1,208 @@
-// HB Ludo - season system (game screen only, no text, never blocks taps)
+// HB Ludo seasons - light version (board, pieces, dice, sounds change by season)
 (function () {
-  // Season by Nepal date (UTC+5:45), taken from the phone clock for now
-  let base = null, saved = 0;
+  const NAMES = ['Winter', 'Spring', 'Summer', 'Rainy', 'Autumn', 'Hemanta'];
+  // main colour, board tint, dice colour, dice dots, game background
+  const LOOK = {
+    Winter: ['#bfe6ff', '#dcefff', '#eef8ff', '#14539a', '#0b1f3d'],
+    Spring: ['#ff9ecb', '#ffeaf4', '#fff0f7', '#b01e66', '#1d3320'],
+    Summer: ['#ffc533', '#fff1c4', '#fff6cf', '#a34700', '#4a2408'],
+    Rainy: ['#4fd1c5', '#d5eef0', '#e2fbff', '#05606e', '#0a2630'],
+    Autumn: ['#ff8a1f', '#ffe6c7', '#ffedd2', '#7a2e05', '#2e1608'],
+    Hemanta: ['#c9d4e3', '#e8ecf2', '#f3f1e8', '#4b4a63', '#1c2233'] };
+  // sound character: wave, pitch, length, pitch slide
+  const VOICE = { Winter: ['sine', 1.7, .3, 1], Spring: ['sine', 1.25, .14, 1.35], Summer: ['triangle', .85, .16, 1],
+    Rainy: ['sine', 1.1, .13, .5], Autumn: ['square', .5, .09, .8], Hemanta: ['sine', .75, .35, .97] };
+
+  // real date from our server; ?season=rainy for testing
+  let clock = null, saved = 0;
   try { saved = +localStorage.getItem('hbTime') || 0; } catch (e) {}
-  const now = () => base === null ? Date.now() + saved : base + performance.now();
   function sync() {
     fetch('season.js?t=' + Date.now(), { method: 'HEAD', cache: 'no-store' }).then(r => {
       const ms = Date.parse(r.headers.get('date'));
       if (!ms) return;
-      base = ms - performance.now();
+      clock = ms - performance.now();
       try { localStorage.setItem('hbTime', ms - Date.now()); } catch (e) {}
     }).catch(() => {});
   }
-  sync(); addEventListener('online', sync); document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-  const nepal = () => new Date(now() + 345 * 60000);
-  const test = (new URLSearchParams(location.search).get('season') || '').toLowerCase(); // ?season=rainy
+  sync(); addEventListener('online', sync);
+  const nepal = () => new Date((clock === null ? Date.now() + saved : clock + performance.now()) + 345 * 60000);
+  const test = (new URLSearchParams(location.search).get('season') || '').toLowerCase();
   function seasonNow() {
-    const picked = ['Winter', 'Spring', 'Summer', 'Rainy', 'Autumn', 'Hemanta'].find(n => n.toLowerCase() === test);
+    const picked = NAMES.find(n => n.toLowerCase() === test);
     if (picked) return picked;
     const d = nepal(), md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-    if (md >= 315 && md <= 514) return 'Spring';
-    if (md >= 515 && md <= 714) return 'Summer';
-    if (md >= 715 && md <= 914) return 'Rainy';
-    if (md >= 915 && md <= 1114) return 'Autumn';
     if (md >= 1115 || md <= 114) return 'Hemanta';
-    return 'Winter';
+    return md <= 314 ? 'Winter' : md <= 514 ? 'Spring' : md <= 714 ? 'Summer' : md <= 914 ? 'Rainy' : 'Autumn';
+  }
+  const snowing = k => k === 'Winter' || (k === 'Hemanta' && (test === 'hemanta' || [11, 0].includes(nepal().getUTCMonth())));
+  window.SEASON = seasonNow();
+
+  // one small picture per season, drawn on any canvas
+  function motif(c, k, px, py, r) {
+    c.save(); c.translate(px, py); c.fillStyle = c.strokeStyle = LOOK[k][0]; c.lineWidth = Math.max(1, r * .22);
+    const dot = (a, b, q) => { c.beginPath(); c.arc(a, b, q, 0, 7); c.fill(); };
+    if (k === 'Winter') { c.strokeStyle = '#fff'; c.beginPath(); for (let i = 0; i < 3; i++) { const a = i * 1.047; c.moveTo(-Math.cos(a) * r, -Math.sin(a) * r); c.lineTo(Math.cos(a) * r, Math.sin(a) * r); } c.stroke(); }
+    else if (k === 'Spring' || k === 'Summer') {
+      const n = k === 'Spring' ? 5 : 8;
+      for (let i = 0; i < n; i++) dot(Math.cos(i * 6.283 / n) * r * .65, Math.sin(i * 6.283 / n) * r * .65, r * (k === 'Spring' ? .42 : .2));
+      c.fillStyle = k === 'Spring' ? '#ffe04a' : '#ff9d00'; dot(0, 0, r * .42);
+    } else if (k === 'Autumn') { c.rotate(-.7); c.beginPath(); c.moveTo(-r, 0); c.quadraticCurveTo(0, -r, r, 0); c.quadraticCurveTo(0, r, -r, 0); c.fill(); }
+    else { c.beginPath(); c.moveTo(0, -r); c.quadraticCurveTo(r, r * .3, 0, r * .8); c.quadraticCurveTo(-r, r * .3, 0, -r); c.fill(); c.fillStyle = '#fff'; dot(-r * .2, r * .2, r * .18); }
+    c.restore();
   }
 
-  const game = document.getElementById('game');
-  const cv = document.getElementById('cv');
-  const c = document.createElement('canvas'); // weather layer, in front of the board
-  c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:3';
-  game.appendChild(c);
-  const g = c.getContext('2d');
-  const rnd = (a, b) => a + Math.random() * (b - a);
+  // ---------- board (painted once, so no lag) ----------
+  const plainBoard = window.board;
+  window.board = function (W) {
+    plainBoard(W);
+    const k = window.SEASON, c = base.getContext('2d'), s = W / 15, L = LOOK[k];
+    c.save();
+    c.globalCompositeOperation = 'multiply'; c.fillStyle = L[1]; c.fillRect(0, 0, W, W);
+    c.globalCompositeOperation = 'source-over';
+    BO.forEach(([a, b]) => [[.4, .4], [5.6, .4], [.4, 5.6], [5.6, 5.6]].forEach(([p, q]) => motif(c, k, (a + p) * s, (b + q) * s, s * .34)));
+    [8, 21, 34, 47].forEach(n => motif(c, k, (T[n][0] + .8) * s, (T[n][1] + .22) * s, s * .2));
+    c.strokeStyle = L[0]; c.lineWidth = s * .2; c.strokeRect(s * .1, s * .1, W - s * .2, W - s * .2);
+    c.restore();
+  };
 
-  // one soft snowflake picture, reused (light on the phone)
-  const flake = document.createElement('canvas'); flake.width = flake.height = 32;
-  const fx = flake.getContext('2d'), fg = fx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  fg.addColorStop(0, 'rgba(255,255,255,1)'); fg.addColorStop(.45, 'rgba(255,255,255,.95)');
-  fg.addColorStop(.7, 'rgba(175,200,235,.45)'); fg.addColorStop(1, 'rgba(175,200,235,0)');
-  fx.fillStyle = fg; fx.fillRect(0, 0, 32, 32);
-
-  // three depths: far (small, slow) to near (big, fast)
-  const make = (n, size, speed, alpha) => Array.from({ length: n }, () => ({
-    x: Math.random(), y: Math.random(), s: size * rnd(.75, 1.25), v: speed * rnd(.8, 1.2),
-    a: alpha, p: rnd(0, 7), w: rnd(700, 1600), sway: rnd(5, 16) }));
-  const layers = [make(95, 3.2, 20, .65), make(48, 5.8, 33, .9), make(14, 9.5, 50, .8)];
-  const dew = [[.035,.1],[.04,.31],[.965,.24],[.035,.79],[.965,.74],[.06,.94],[.94,.93]];
-  let bolt = -999, nextBolt = 0;
-  let last = 0, gustStart = 0, nextGust = 0, power = 1;
-
-  // soft fog patch with no hard edges
-  function fog(x, y, rx, ry, a) {
-    g.save(); g.translate(x, y); g.scale(1, ry / rx);
-    const f = g.createRadialGradient(0, 0, 0, 0, 0, rx);
-    f.addColorStop(0, 'rgba(215,228,245,' + a + ')'); f.addColorStop(.6, 'rgba(215,228,245,' + a * .45 + ')');
-    f.addColorStop(1, 'rgba(215,228,245,0)');
-    g.fillStyle = f; g.fillRect(-rx, -rx, rx * 2, rx * 2); g.restore();
-  }
-
-  // uneven snow resting on a board edge
-  function drift(x0, y, w, high) {
-    g.beginPath(); g.moveTo(x0, y + 1);
-    for (let i = 0; i <= w; i += 4) {
-      const edge = Math.min(1, i / 24, (w - i) / 24);
-      const h = high * (.6 + .25 * Math.sin(i * .061) + .15 * Math.sin(i * .19 + 2));
-      g.lineTo(x0 + i, y - h * edge);
-    }
-    g.lineTo(x0 + w, y + 1);
-    g.quadraticCurveTo(x0 + w / 2, y + 4, x0, y + 1);
-    const s = g.createLinearGradient(0, y - high, 0, y + 3);
-    s.addColorStop(0, '#fff'); s.addColorStop(1, '#c4d8f2');
-    g.fillStyle = s; g.fill();
-  }
-
-  // six-arm snow crystal picture
-  const star = document.createElement('canvas'); star.width = star.height = 48;
-  const sx = star.getContext('2d'); sx.translate(24, 24);
-  sx.strokeStyle = '#fff'; sx.lineWidth = 2.6; sx.lineCap = 'round'; sx.shadowColor = '#7fb2ee'; sx.shadowBlur = 4;
-  for (let i = 0; i < 6; i++) {
-    sx.rotate(Math.PI / 3); sx.beginPath(); sx.moveTo(0, 0); sx.lineTo(0, -19);
-    [8, 13].forEach(y => { sx.moveTo(-5, -y - 4); sx.lineTo(0, -y); sx.lineTo(5, -y - 4); }); sx.stroke();
-  }
-  const crystals = make(12, 12, 26, .9);
-
-  // frost on the board: drawn once, then reused
-  let ice = null;
-  function frost(w, h) {
-    if (ice && ice.key === w + 'x' + h) return ice;
-    ice = document.createElement('canvas'); ice.width = w * 2; ice.height = h * 2; ice.key = w + 'x' + h;
-    const i = ice.getContext('2d'); i.scale(2, 2);
-    i.beginPath(); i.roundRect ? i.roundRect(0, 0, w, h, 16) : i.rect(0, 0, w, h); i.clip();
-    i.fillStyle = 'rgba(110,175,255,.09)'; i.fillRect(0, 0, w, h); // cold blue light
-    [[0, 0], [w, 0], [0, h], [w, h]].forEach(([x, y]) => {
-      const r = w * .24, f = i.createRadialGradient(x, y, 0, x, y, r);
-      f.addColorStop(0, 'rgba(235,247,255,.85)'); f.addColorStop(.45, 'rgba(210,235,255,.35)'); f.addColorStop(1, 'rgba(210,235,255,0)');
-      i.fillStyle = f; i.fillRect(0, 0, w, h);
-      i.strokeStyle = 'rgba(255,255,255,.75)'; i.lineWidth = .7;
-      for (let n = 0; n < 16; n++) {
-        const a = Math.atan2(h / 2 - y, w / 2 - x) + rnd(-.8, .8), len = rnd(14, 46);
-        const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
-        i.beginPath(); i.moveTo(x, y); i.lineTo(ex, ey);
-        for (let m = .35; m < 1; m += .2) {
-          const px = x + (ex - x) * m, py = y + (ey - y) * m, l = len * .18 * (1 - m * .5);
-          [-.9, .9].forEach(d => { i.moveTo(px, py); i.lineTo(px + Math.cos(a + d) * l, py + Math.sin(a + d) * l); });
-        }
-        i.stroke();
-      }
-    });
-    [[0, 0, 0, 10, 0, 0, w, 10], [0, h, 0, h - 10, 0, h - 10, w, 10], [0, 0, 10, 0, 0, 0, 10, h], [w, 0, w - 10, 0, w - 10, 0, 10, h]]
-      .forEach(([a, b, c2, d, x, y, rw, rh]) => {
-        const f = i.createLinearGradient(a, b, c2, d);
-        f.addColorStop(0, 'rgba(225,242,255,.7)'); f.addColorStop(1, 'rgba(225,242,255,0)');
-        i.fillStyle = f; i.fillRect(x, y, rw, rh);
-      });
-    return ice;
-  }
-
-  // small icicles hanging under the board
-  function icicles(x0, y, w) {
-    for (let i = 14, n = 0; i < w - 14; i += 17, n++) {
-      const len = 3 + (n * 7) % 7;
-      const f = g.createLinearGradient(0, y, 0, y + len);
-      f.addColorStop(0, '#fff'); f.addColorStop(1, 'rgba(150,205,255,.55)');
-      g.fillStyle = f; g.beginPath(); g.moveTo(x0 + i - 2.5, y); g.lineTo(x0 + i + 2.5, y); g.lineTo(x0 + i, y + len); g.fill();
-    }
-  }
-
-  // falling petals, leaves, warm dust and rain
-  const things = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), s: rnd(.7, 1.3), p: rnd(0, 7) }));
-  const colors = { Spring: ['#ffc1d9', '#fff', '#ff8fbc'], Autumn: ['#ffb300', '#f4731c', '#d9531e'], Summer: ['#ffe9a8'] };
-
-  function leaf(px, py, size, angle, color) {
-    g.save(); g.translate(px, py); g.rotate(angle); g.fillStyle = color;
-    g.beginPath(); g.moveTo(-size, 0); g.quadraticCurveTo(0, -size * .75, size, 0); g.quadraticCurveTo(0, size * .75, -size, 0); g.fill(); g.restore();
-  }
-  function flower(px, py, r, color) {
-    g.fillStyle = color;
-    for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(px + Math.cos(i * 1.256) * r, py + Math.sin(i * 1.256) * r, r * .75, 0, 7); g.fill(); }
-    g.fillStyle = '#ffd42a'; g.beginPath(); g.arc(px, py, r * .7, 0, 7); g.fill();
-  }
-
-  // ---------- sound (made by code, kept soft) ----------
-  let au, gain, filter, noise, nextCall = 0;
-  function setupSound() {
-    const a = typeof audio === 'function' && audio();
-    if (!a || a === au) return !!au;
-    au = a; noise = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
-    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const src = a.createBufferSource(); src.buffer = noise; src.loop = true;
-    filter = a.createBiquadFilter(); gain = a.createGain(); gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(a.destination); src.start();
-    return true;
-  }
-  function chirp(high) {
-    for (let i = 0; i < 3; i++) {
-      const o = au.createOscillator(), v = au.createGain(), n = au.currentTime + i * .16, f = high * rnd(.9, 1.15);
-      o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(f * 1.45, n + .08);
-      v.gain.setValueAtTime(.0001, n); v.gain.exponentialRampToValueAtTime(.035, n + .02); v.gain.exponentialRampToValueAtTime(.0001, n + .11);
-      o.connect(v).connect(au.destination); o.start(n); o.stop(n + .12);
-    }
-  }
-  function thunder() {
-    const src = au.createBufferSource(), f = au.createBiquadFilter(), v = au.createGain(), n = au.currentTime + 1;
-    src.buffer = noise; src.loop = true; f.type = 'lowpass'; f.frequency.value = 130;
-    v.gain.setValueAtTime(.0001, n); v.gain.exponentialRampToValueAtTime(.5, n + .2); v.gain.exponentialRampToValueAtTime(.0001, n + 3);
-    src.connect(f).connect(v).connect(au.destination); src.start(n); src.stop(n + 3.1);
-  }
-  function ambience(season, t, wind, heavy) {
-    if (!setupSound()) return;
-    const set = { Winter: ['lowpass', 500, .07], Hemanta: ['lowpass', 380, .045], Spring: ['lowpass', 600, .025],
-      Summer: ['lowpass', 450, .03], Rainy: ['highpass', 1100, .035 + .04 * heavy], Autumn: ['bandpass', 2200, .03] }[season];
-    filter.type = set[0]; filter.frequency.value = set[1] * (1 + wind * .4);
-    gain.gain.setTargetAtTime(set[2] * (1 + wind * 1.3 + .25 * Math.sin(t / 2900)), au.currentTime, .6);
-    if ((season === 'Spring' || season === 'Summer') && t > nextCall) { chirp(season === 'Spring' ? 2600 : 1900); nextCall = t + rnd(4000, 10000); }
-  }
-  const hush = () => { if (gain) gain.gain.setTargetAtTime(0, au.currentTime, .2); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
-
-  // small seasonal mark on each piece (colour stays clear)
-  const plain = window.pawn;
-  if (plain) window.pawn = function (cx, cy, r, s, hl, t) {
-    plain(cx, cy, r, s, hl, t);
-    const k = window.SEASON, top = cy - r * .8;
-    x.save();
-    if (k === 'Winter') { x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx, top, r * .33, r * .17, 0, 0, 7); x.fill(); }
-    else if (k === 'Spring') { x.fillStyle = '#ffd1e6'; for (let i = 0; i < 5; i++) { x.beginPath(); x.arc(cx + Math.cos(i * 1.256) * r * .15, top + Math.sin(i * 1.256) * r * .15, r * .11, 0, 7); x.fill(); } }
-    else if (k === 'Autumn') { x.fillStyle = '#ff9d1e'; x.beginPath(); x.ellipse(cx + r * .1, top, r * .3, r * .13, -.6, 0, 7); x.fill(); }
-    else if (k === 'Summer') { x.fillStyle = '#fff6b0'; x.beginPath(); x.arc(cx - r * .12, cy - r * .57, r * .11, 0, 7); x.fill(); }
-    else if (k) { x.fillStyle = 'rgba(225,245,255,.95)'; x.beginPath(); x.arc(cx + r * .14, cy - r * .5, r * .1, 0, 7); x.arc(cx - r * .2, cy + r * .4, r * .09, 0, 7); x.fill(); }
+  // ---------- pieces ----------
+  const plainPawn = window.pawn;
+  window.pawn = function (cx, cy, r, s, hl, t) {
+    plainPawn(cx, cy, r, s, hl, t);
+    const k = window.SEASON;
+    x.save(); x.strokeStyle = LOOK[k][0]; x.lineWidth = r * .14;
+    x.beginPath(); x.ellipse(cx, cy + r * .68, r * .74, r * .2, 0, 0, 3.15); x.stroke();
+    if (k === 'Winter') { x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy - r * .58, r * .38, 3.14, 6.29); x.fill(); x.beginPath(); x.arc(cx, cy - r * .98, r * .12, 0, 7); x.fill(); }
+    else motif(x, k, cx + r * .22, cy - r * .72, r * .26);
     x.restore();
   };
 
+  // ---------- dice, frame and background ----------
+  const game = document.getElementById('game');
+  const style = document.createElement('style'); document.head.appendChild(style);
+  function paint(k) {
+    const [main, , die, pip, bg] = LOOK[k];
+    style.textContent = `#game{background:radial-gradient(ellipse at 50% 40%,${main}33,transparent 65%),${bg}}
+#game::before{border-color:${main};box-shadow:0 0 14px ${main}}
+#game .die{background:linear-gradient(145deg,#fff,${die})}#game .die i.p{background:${pip}}
+#game #cv{box-shadow:0 0 0 3px #fff3,0 0 0 6px ${main},0 0 18px ${main}}`;
+    if (typeof base !== 'undefined') base.width = 0; // repaint the board
+  }
+
+  // ---------- light effects ----------
+  const layer = () => { const e = document.createElement('canvas'); e.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3'; game.appendChild(e); return e; };
+  const still = layer(), moving = layer(), g = moving.getContext('2d');
+  const bits = Array.from({ length: 36 }, () => ({ x: Math.random(), y: Math.random(), s: .7 + Math.random() * .6, p: Math.random() * 7 }));
+  let key = '', last = 0, checked = 0, W = 0, H = 0, flash = 0, nextFlash = 0, slow = 0;
+
+  function decorate(k) { // drawn only when season or size changes
+    const cv = document.getElementById('cv');
+    W = game.clientWidth; H = game.clientHeight;
+    const now = k + W + 'x' + H + ':' + cv.offsetTop;
+    if (now === key) return;
+    key = now; still.width = moving.width = W; still.height = moving.height = H;
+    const c = still.getContext('2d'), bx = cv.offsetLeft, by = cv.offsetTop, bw = cv.offsetWidth, bh = cv.offsetHeight;
+    for (let i = 8, n = 0; i < bw; i += 18, n++) {
+      if (snowing(k)) { c.fillStyle = '#eef7ff'; [by - 2, by + bh + 4].forEach(y => { c.beginPath(); c.ellipse(bx + i, y, 12, 3 + n % 3, 0, 0, 7); c.fill(); }); }
+      else { motif(c, k, bx + i, by - 6, 4 + n % 3); motif(c, k, bx + i, by + bh + 7, 4 + (n + 1) % 3); }
+    }
+    for (let i = 0; i < 16; i++) motif(c, k, 16 + (i * 97) % (W - 32), H - 14 - (i * 37) % (H * .12), 4 + i % 4);
+  }
+
   function frame(t) {
     requestAnimationFrame(frame);
-    if (!game.classList.contains('on')) { nextGust = 0; hush(); return; }
-    if (t - last < 33) return; // 30 fps saves battery
-    const dt = Math.min(.1, (t - last) / 1000); last = t;
-    const W = game.clientWidth, H = game.clientHeight;
-    const q = Math.min(2, window.devicePixelRatio || 1); // sharp picture
-    if (c.width !== Math.round(W * q) || c.height !== Math.round(H * q)) {
-      c.width = Math.round(W * q); c.height = Math.round(H * q);
-      c.style.width = W + 'px'; c.style.height = H + 'px';
+    if (!game.classList.contains('on') || document.hidden) return hush();
+    if (t - last < 50) return; // 20 pictures a second is enough
+    const dt = Math.min(.1, (t - last) / 1000);
+    slow = last && t - last > 90 ? Math.min(40, slow + 1) : Math.max(0, slow - .2);
+    last = t;
+    if (t - checked > 1000) {
+      checked = t;
+      const k = seasonNow();
+      if (k !== window.SEASON || !style.textContent) { window.SEASON = k; paint(k); }
+      decorate(k);
     }
-    g.setTransform(q, 0, 0, q, 0, 0);
+    const k = window.SEASON;
+    ambience(k, t);
     g.clearRect(0, 0, W, H);
-    window.SEASON = seasonNow();
-    const season = window.SEASON;
-
-    // cold wind: first after 20s, then every 3-4 minutes, lasts 10s
-    if (!nextGust) nextGust = t + 20000;
-    if (t >= nextGust) { gustStart = t; power = rnd(.5, 1.4); nextGust = t + rnd(180000, 240000); }
-    const u = (t - gustStart) / 10000;
-    const wind = gustStart && u < 1 ? Math.sin(u * Math.PI) * power : 0;
-
-    const heavy = .5 + .5 * Math.sin(t / 37000);
-    ambience(season, t, wind, heavy);
-    const cold = season === 'Winter' || season === 'Hemanta';
-    const gr = game.getBoundingClientRect(), k = W / gr.width, r = cv.getBoundingClientRect();
-    const bx = (r.left - gr.left) * k, by = (r.top - gr.top) * k, bw = r.width * k, bh = r.height * k;
-
-    if (cold || season === 'Rainy') {
-    // fog only above and below the board
-    const move = k => Math.sin(t / k) * W * .25 + wind * 50;
-    fog(W * .35 + move(19000), H * .07, W * .7, H * .1, .12);
-    fog(W * .65 - move(27000), H * .87, W * .75, H * .15, .15);
-    fog(W * .3 + move(23000), H * .96, W * .7, H * .12, .13);
-
-    }
-    if (season === 'Hemanta' || season === 'Rainy') {
-    // dew drops on the frame
-    dew.forEach(([a, b]) => {
-      g.fillStyle = 'rgba(170,215,255,.4)'; g.beginPath(); g.ellipse(a * W, b * H, 2, 2.8, 0, 0, 7); g.fill();
-      g.fillStyle = '#fff'; g.fillRect(a * W - 1, b * H - 1.5, 1.2, 1.2);
-    });
-
-    }
-    const month = nepal().getUTCMonth();
-    if (season === 'Winter' || (season === 'Hemanta' && (month === 11 || month === 0 || test === 'hemanta'))) {
-    g.drawImage(frost(Math.round(bw), Math.round(bh)), bx, by, bw, bh);
-    drift(bx + 8, by - 1, bw - 16, 9);
-    icicles(bx, by + bh + 8, bw);
-    game.querySelectorAll('.pod').forEach(el => {
-      const p = el.getBoundingClientRect();
-      if (p.width) drift((p.left - gr.left) * k + 12, (p.top - gr.top) * k + 1, p.width * k - 24, 5);
-    });
-    drift(bx + 20, by + bh + 7, bw - 40, 4);
-
-    const amount = .85 + .15 * Math.sin(t / 47000); // sometimes less, sometimes more
-    layers.forEach((layer, d) => {
-      const count = Math.round(layer.length * amount);
-      for (let i = 0; i < count; i++) {
-        const f = layer[i];
-        f.y += f.v * (1 + wind * .5) * dt / H;
-        f.x += (Math.sin(t / f.w + f.p) * f.sway + wind * (40 + d * 45)) * dt / W;
-        if (f.y > 1.02) { f.y = -.02; f.x = Math.random(); }
-        f.x = (f.x + 1) % 1;
-        g.globalAlpha = f.a;
-        g.drawImage(flake, f.x * W - f.s / 2, f.y * H - f.s / 2, f.s, f.s);
-      }
-    });
-    crystals.forEach((f, i) => {
-      f.y += f.v * (1 + wind * .5) * dt / H;
-      f.x = (f.x + (Math.sin(t / f.w + f.p) * f.sway + wind * 80) * dt / W + 1) % 1;
-      if (f.y > 1.02) { f.y = -.02; f.x = Math.random(); }
-      g.save(); g.globalAlpha = f.a; g.translate(f.x * W, f.y * H); g.rotate(t / (900 + i * 130) + f.p);
-      g.drawImage(star, -f.s / 2, -f.s / 2, f.s, f.s); g.restore();
-    });
-    g.globalAlpha = 1;
-      if (season === 'Winter') layers.forEach(l => l.forEach(f => {
-        g.drawImage(flake, ((1.37 - f.x) % 1) * W, ((f.y + .5) % 1) * H, f.s, f.s);
-      }));
-      return;
-    }
-    if (cold) return; // November: only fog and dew
-
-    if (season === 'Summer' || season === 'Autumn') { // warm sunlight from one corner
-      const sun = g.createRadialGradient(W * .1, 0, 0, W * .1, 0, H * .65);
-      const tone = season === 'Summer' ? '255,205,80,' : '255,165,45,';
-      sun.addColorStop(0, 'rgba(' + tone + (.3 + .05 * Math.sin(t / 3000)) + ')'); sun.addColorStop(1, 'rgba(' + tone + '0)');
-      g.fillStyle = sun; g.fillRect(0, 0, W, H);
-    }
-
-    if (season === 'Rainy') {
-      const count = Math.round(40 + 50 * heavy), lean = 2 + wind * 9;
-      g.strokeStyle = 'rgba(175,210,255,.6)'; g.lineWidth = 1.1; g.beginPath();
-      for (let i = 0; i < count; i++) {
-        const q2 = things[i];
-        q2.y += 620 * q2.s * dt / H; q2.x = (q2.x + lean * 40 * dt / W) % 1;
-        if (q2.y > 1) { q2.y = -.03; q2.x = Math.random(); }
-        g.moveTo(q2.x * W, q2.y * H); g.lineTo(q2.x * W - lean, q2.y * H - 13 * q2.s);
-      }
-      g.stroke();
-      g.strokeStyle = 'rgba(190,230,255,' + (.45 + .2 * Math.sin(t / 600)) + ')'; g.lineWidth = 3;
-      g.strokeRect(bx - 5, by - 5, bw + 10, bh + 10); // wet shine on the rim
-      if (!nextBolt) nextBolt = t + 15000;
-      if (t > nextBolt) { bolt = t; nextBolt = t + rnd(35000, 80000); if (au) thunder(); }
-      if (t - bolt < 260) { g.fillStyle = 'rgba(225,235,255,' + .28 * (1 - (t - bolt) / 260) + ')'; g.fillRect(0, 0, W, H); }
-      return;
-    }
-
-    // petals, leaves or sunny dust
-    const list = colors[season], count = season === 'Summer' ? 18 : Math.round(20 + 10 * heavy);
-    for (let i = 0; i < count; i++) {
-      const q2 = things[i];
-      q2.y += (season === 'Summer' ? -9 : 34) * q2.s * dt / H;
-      q2.x = (q2.x + (Math.sin(t / 900 + q2.p) * 22 + wind * 120) * dt / W + 1) % 1;
-      q2.y = (q2.y + 1) % 1;
-      g.globalAlpha = season === 'Summer' ? .5 : .9;
-      leaf(q2.x * W, q2.y * H, (season === 'Summer' ? 2 : season === 'Spring' ? 4.5 : 7) * q2.s, t / 700 * q2.s + q2.p, list[i % list.length]);
+    const wind = Math.max(0, Math.sin(t / 33000)) ** 6;
+    let n = k === 'Winter' ? 36 : k === 'Rainy' ? 28 : snowing(k) ? 26 : k === 'Hemanta' ? 8 : 14;
+    if (slow > 15) n = Math.ceil(n / 2); // weak phone: draw less
+    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(180,220,255,.65)'; g.lineWidth = 1.2;
+    for (let i = 0; i < n; i++) {
+      const b = bits[i];
+      const vy = k === 'Rainy' ? 260 : k === 'Summer' ? -10 : k === 'Hemanta' && !snowing(k) ? 6 : 30;
+      b.y = (b.y + vy * b.s * dt / H + 1) % 1;
+      b.x = (b.x + (Math.sin(t / 1100 + b.p) * 12 + wind * 80) * dt / W + 1) % 1;
+      const px = b.x * W, py = b.y * H;
+      if (k === 'Rainy') { g.beginPath(); g.moveTo(px, py); g.lineTo(px - 2 - wind * 5, py - 10 * b.s); g.stroke(); }
+      else if (snowing(k) || k === 'Hemanta') { g.globalAlpha = snowing(k) ? .85 : .3; g.beginPath(); g.arc(px, py, 2.4 * b.s, 0, 7); g.fill(); }
+      else motif(g, k, px, py, (k === 'Summer' ? 2 : 5) * b.s);
     }
     g.globalAlpha = 1;
-
-    // decoration just outside the board
-    for (let i = 0, n = 0; i <= bw; i += 14, n++) {
-      const sway = Math.sin(t / 700 + n) * (.25 + wind * .5);
-      [by - 6, by + bh + 6].forEach((y, side) => {
-        if (season === 'Autumn') { if (side) leaf(bx + i, y + (n % 3) * 2, 7, n * 2.1, list[n % 3]); return; }
-        leaf(bx + i, y, 8, sway + (n % 2 ? .5 : -.5), season === 'Spring' ? '#4fc24a' : '#3c9d35');
-        if (season === 'Spring' && n % 3 === 0) flower(bx + i, y, 3.2, list[n % 2 ? 0 : 2]);
-      });
+    if (k === 'Rainy') {
+      if (!nextFlash) nextFlash = t + 20000;
+      if (t > nextFlash) { flash = t; nextFlash = t + 45000 + Math.random() * 40000; puff(120, 2.5, .12, 'lowpass', 1); }
+      if (t - flash < 200) { g.fillStyle = 'rgba(220,235,255,.18)'; g.fillRect(0, 0, W, H); }
     }
+  }
+
+  // ---------- sounds ----------
+  let ac2, noise, hum, vol, filt, next = 0;
+  function ready() {
+    const a = audio();
+    if (!a) return false;
+    if (a !== ac2) {
+      ac2 = a; noise = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      hum = a.createBufferSource(); hum.buffer = noise; hum.loop = true;
+      filt = a.createBiquadFilter(); vol = a.createGain(); vol.gain.value = 0;
+      hum.connect(filt).connect(vol).connect(a.destination); hum.start();
+    }
+    return true;
+  }
+  function note(f, at, len, loud, type, slide) {
+    const o = ac2.createOscillator(), v = ac2.createGain(), n = ac2.currentTime + at;
+    o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(f * slide, n + len);
+    v.gain.setValueAtTime(loud, n); v.gain.exponentialRampToValueAtTime(.001, n + len);
+    o.connect(v).connect(ac2.destination); o.start(n); o.stop(n + len + .02);
+  }
+  function puff(freq, len, loud, type, at) { // short noise: crunch, splash, rustle, thunder
+    if (!ac2) return;
+    const src = ac2.createBufferSource(), f = ac2.createBiquadFilter(), v = ac2.createGain(), n = ac2.currentTime + (at || 0);
+    src.buffer = noise; f.type = type; f.frequency.value = freq;
+    v.gain.setValueAtTime(loud, n); v.gain.exponentialRampToValueAtTime(.001, n + Math.min(len, 1.9));
+    src.connect(f).connect(v).connect(ac2.destination); src.start(n); src.stop(n + Math.min(len, 1.9));
+  }
+  const hush = () => { if (vol) vol.gain.value = 0; };
+  document.addEventListener('visibilitychange', () => { hush(); if (!document.hidden) sync(); });
+
+  // every game sound (dice, move, capture, star, open, turn, home, win)
+  const TUNE = { dice: [300, 420, 260], step: [640], kill: [300, 150], win: [523, 659, 784, 1047], turn: [1175, 1568], timer: [1046, 784, 1046], open: [392, 523, 784], safe: [988, 1319, 1568], home: [784, 988, 1175, 1568, 2093], out: [200, 120] };
+  window.snd = function (name) {
+    if (!TUNE[name] || !ready()) return;
+    const k = window.SEASON, [type, pitch, len, slide] = VOICE[k];
+    const loud = type === 'square' ? .07 : .17;
+    TUNE[name].forEach((f, i) => note(f * pitch, i * (name === 'timer' ? .3 : .09), len, loud, type, slide));
+    if (name === 'dice' || name === 'kill' || name === 'step') {
+      const tex = { Winter: [3500, 'highpass'], Spring: [1800, 'bandpass'], Summer: [900, 'bandpass'], Rainy: [1200, 'lowpass'], Autumn: [2500, 'highpass'], Hemanta: [600, 'lowpass'] }[k];
+      puff(tex[0], name === 'kill' ? .45 : .09, name === 'step' ? .05 : .14, tex[1]);
+    }
+  };
+
+  // soft background, different in each season
+  function ambience(k, t) {
+    if (!ready()) return;
+    const set = { Winter: ['bandpass', 420 + 220 * Math.sin(t / 2300), 6, .035], Hemanta: ['lowpass', 260, 1, .012], Spring: ['lowpass', 500, 1, 0],
+      Summer: ['bandpass', 5200, 9, Math.sin(t / 70) > 0 ? .006 : .002], Rainy: ['lowpass', 2200, .7, .018], Autumn: ['lowpass', 400, 1, .006] }[k];
+    filt.type = set[0]; filt.frequency.value = set[1]; filt.Q.value = set[2]; vol.gain.value = set[3];
+    if (t < next) return;
+    next = t + 4000 + Math.random() * 5000;
+    if (k === 'Spring') for (let i = 0; i < 4; i++) note(2400 + Math.random() * 900, i * .14, .09, .025, 'sine', 1.5);
+    else if (k === 'Summer') { note(900, 0, .18, .025, 'sine', 1.25); note(720, .3, .3, .025, 'sine', .9); }
+    else if (k === 'Rainy') { for (let i = 0; i < 3; i++) note(1100 + Math.random() * 600, i * .27, .07, .025, 'sine', .45); next = t + 1800; }
+    else if (k === 'Autumn') { for (let i = 0; i < 5; i++) puff(3200, .12, .02, 'highpass', i * .11); }
+    else if (k === 'Hemanta') for (let i = 0; i < 6; i++) note(4100, i * .09, .04, .008, 'sine', 1);
   }
   requestAnimationFrame(frame);
 })();
