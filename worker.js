@@ -20,13 +20,17 @@ export default {
     // Create a room: returns { code }
     if (url.pathname === '/api/room' && request.method === 'POST') {
       for (let attempt = 0; attempt < 5; attempt++) {
-        const code = newCode();
-        const stub = env.ROOM.get(env.ROOM.idFromName(code));
-        const res = await stub.fetch('https://room/init', { method: 'POST' });
-        if (res.ok) {
-          return new Response(JSON.stringify({ code }), {
-            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-          });
+        try {
+          const code = newCode();
+          const stub = env.ROOM.get(env.ROOM.idFromName(code));
+          const res = await stub.fetch('https://room/init', { method: 'POST' });
+          if (res.ok) {
+            return new Response(JSON.stringify({ code }), {
+              headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+            });
+          }
+        } catch (err) {
+          console.error('Room initialization failed', err);
         }
       }
       return new Response(JSON.stringify({ error: 'could not create room' }), {

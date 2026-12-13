@@ -14,7 +14,21 @@ else if(d.a=='pong'){const p=$('#ping');if(p)p.textContent=Date.now()-d.t+' ms'}
 else{toast({full:'Room is full',notfound:'Room not found',started:'Game already started'}[d.a]||'Error');if(mode=='on')leave()}}
 function lobby(){const rc=$('#rc');if(rc)rc.textContent=code;const pl=$('#pl');if(pl)pl.innerHTML=players.map((p,i)=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${i==0?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${players.length}/4</p>`;const sb=$('#sb');if(sb)sb.style.display=host===myId?'':'none'}
 function begin(c){mode='on';code=c;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
-async function createRoom(){try{const j=await(await fetch('/api/room',{method:'POST'})).json();if(!j.code)throw 0;begin(j.code)}catch(e){toast('Could not create room')}}
+async function createRoom(){
+const button=document.querySelector('#room .big');
+if(button)button.disabled=true;
+try{
+const res=await fetch('/api/room',{method:'POST',cache:'no-store',headers:{'accept':'application/json'}});
+const text=await res.text();
+let j={};
+try{j=JSON.parse(text)}catch(e){}
+if(!res.ok||!j.code)throw new Error(j.error||('Server could not create the room ('+res.status+')'));
+begin(j.code);
+}catch(e){
+console.error('createRoom:',e);
+toast('Could not create room. Please try again.');
+}finally{if(button)button.disabled=false}
+}
 function joinRoom(){const v=$('#jc').value.trim();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');begin(v)}
 // ---------- voice: 16k/8k ADPCM over the same socket ----------
 const STEP=[];for(let i=0,v=7;i<89;i++){STEP.push(Math.min(32767,Math.round(v)));v*=1.1}
