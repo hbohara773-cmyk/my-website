@@ -1,13 +1,9 @@
 (function(){
 const q=s=>document.querySelector(s),ss=[],ms=[];
-const oShow=window.show,oOpen=window.openM,oClose=window.closeM;
+const oShow=window.show,oOpen=window.openM,oClose=window.closeM,oAskLeave=window.askLeave;
 const scr=()=>(q('.scr.on')||{}).id,isOpen=()=>q('#modal').classList.contains('on');
-const guardDepth=6;
-function guard(){
-let depth=history.state&&history.state.hbBackGuard===true?Number(history.state.depth)||0:0;
-depth=Math.max(0,Math.min(guardDepth,depth));
-while(depth<guardDepth){depth++;history.pushState({hbBackGuard:true,depth},'',location.href)}
-}
+let leavePrompt=false;
+function guard(){history.pushState({hbBackGuard:true},'',location.href)}
 window.show=id=>{
 const c=scr();
 if(id=='home')ss.length=0;
@@ -15,16 +11,22 @@ else if(c&&c!=id)ss.push(c);
 oShow(id);
 };
 window.openM=h=>{
-if(isOpen())ms.push([...q('#mb').childNodes]);
+if(isOpen())ms.push({nodes:[...q('#mb').childNodes],leavePrompt});
 else ms.length=0;
+leavePrompt=false;
 oOpen(h);
 };
-window.closeM=()=>{ms.length=0;oClose()};
+window.closeM=()=>{ms.length=0;leavePrompt=false;oClose()};
+window.askLeave=()=>{
+oAskLeave();
+leavePrompt=Boolean(isOpen()&&scr()=='game'&&G&&G.winner==null);
+};
 addEventListener('popstate',()=>{
 guard();
 const s=scr();
 if(isOpen()){
-if(ms.length)q('#mb').replaceChildren(...ms.pop());
+if(leavePrompt&&s=='game'&&G&&G.winner==null)leave();
+else if(ms.length){const p=ms.pop();q('#mb').replaceChildren(...p.nodes);leavePrompt=p.leavePrompt}
 else closeM();
 }else if(s=='game'){
 if(G&&G.winner==null)askLeave();
