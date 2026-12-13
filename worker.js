@@ -17,8 +17,24 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname == '/api/status') {
+      return new Response(JSON.stringify({
+        ok: true,
+        roomBinding: Boolean(env.ROOM),
+        assetBinding: Boolean(env.ASSETS),
+      }), {
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      });
+    }
+
     // Create a room: returns { code }
     if (url.pathname === '/api/room' && request.method === 'POST') {
+      if (!env.ROOM) {
+        return new Response(JSON.stringify({ error: 'Room service binding is unavailable' }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
+      }
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
           const code = newCode();
@@ -31,6 +47,10 @@ export default {
           }
         } catch (err) {
           console.error('Room initialization failed', err);
+          return new Response(JSON.stringify({ error: String(err && err.message || err || 'Room initialization failed') }), {
+            status: 500,
+            headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+          });
         }
       }
       return new Response(JSON.stringify({ error: 'could not create room' }), {

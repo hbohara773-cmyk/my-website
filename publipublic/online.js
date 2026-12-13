@@ -26,7 +26,7 @@ if(!res.ok||!j.code)throw new Error(j.error||('Server could not create the room 
 begin(j.code);
 }catch(e){
 console.error('createRoom:',e);
-toast('Could not create room. Please try again.');
+toast(e.message||'Could not create room. Please try again.');
 }finally{if(button)button.disabled=false}
 }
 function joinRoom(){const v=$('#jc').value.trim();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');begin(v)}

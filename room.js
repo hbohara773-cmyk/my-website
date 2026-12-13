@@ -110,18 +110,19 @@ export class Room {
       await this.state.storage.put('players',players);
       const nm=[],ph=[];
       players.forEach(p=>{nm[p.seat]=p.name;ph[p.seat]=p.photo});
-      g={seats:sm.slice(),t:[0,1,2,3].map(()=>[-1,-1,-1,-1]),turn:0,roll:0,rolled:false,sixes:0,winner:null,fin:[],start:Date.now(),names:nm,photos:ph};
+      g={seats:sm.slice(),t:[0,1,2,3].map(()=>[-1,-1,-1,-1]),turn:0,roll:0,rolled:false,sixes:0,winner:null,fin:[],miss:[0,0,0,0],start:Date.now(),seq:0,names:nm,photos:ph};
       await this.state.storage.put('g',g);
       this.broadcast({a:'state',g,ev:[]});
       return;
     }
-    if(d.a=='act'){
+    if(d.a=='act'||d.a=='roll'||d.a=='move'){
       if(!g||g.winner!=null)return;
       const me=players.find(p=>p.id===id);
       if(!me||me.seat!==cur(g))return;
       let ev;
-      if(d.act=='roll'){if(g.rolled)return;ev=doRoll(g)}
-      else{const ms=mv(g,cur(g));if(!g.rolled||!ms.includes(d.act))return;ev=doMove(g,d.act)}
+      const action=d.a=='act'?d.act:(d.a=='roll'?d.a:d.k);
+      if(action=='roll'){if(g.rolled)return;ev=doRoll(g)}
+      else{const ms=mv(g,cur(g));if(!g.rolled||!ms.includes(action))return;ev=doMove(g,action)}
       await this.state.storage.put('g',g);
       this.broadcast({a:'state',g,ev});
     }
