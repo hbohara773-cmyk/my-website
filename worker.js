@@ -16,6 +16,9 @@ function newCode() {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.protocol === 'http:') {
+      return Response.redirect('https://' + url.host + url.pathname + url.search + url.hash, 301);
+    }
 
     if (url.pathname == '/api/status') {
       return new Response(JSON.stringify({

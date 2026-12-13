@@ -1,10 +1,11 @@
 // ---------- online ----------
 function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 function connect(){clearTimeout(retry);if(!code)return;const old=ws;ws=null;try{old&&old.close()}catch(e){}
-const w=ws=new WebSocket(`${location.protocol=='https'?'wss':'ws'}://${location.host}/ws/${code}?`+new URLSearchParams({name:myName(),pid}));
+const w=ws=new WebSocket(`wss://${location.host}/ws/${code}?`+new URLSearchParams({name:myName(),pid}));
 w.binaryType='arraybuffer';lastPong=Date.now();
 w.onmessage=e=>{if(w!==ws)return;lastPong=Date.now();if(typeof e.data!='string')return play(e.data);try{onMsg(JSON.parse(e.data))}catch(err){console.error(err)}};
-w.onclose=()=>{if(w!==ws||!code)return;sent=false;const p=$('#ping');if(p)p.textContent='Reconnecting…';retry=setTimeout(connect,1500)}}
+w.onclose=()=>{if(w!==ws||!code)return;sent=false;const p=$('#ping');if(p)p.textContent='Reconnecting…';retry=setTimeout(connect,1500)};
+w.onerror=()=>{toast('Secure room connection failed. Opening HTTPS…');setTimeout(()=>{if(location.protocol==='http:')location.replace('https://'+location.host+location.pathname+location.search+location.hash)},1200)}}
 setInterval(()=>{if(!code||!ws)return;if(ws.readyState<2&&Date.now()-lastPong>15000)return connect();send({a:'ping',t:Date.now()})},4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code){lastPong=Date.now()-11000;if(!ws||ws.readyState>1)connect();else send({a:'ping',t:Date.now()});audio()}});
 function onMsg(d){
