@@ -7,14 +7,15 @@ function nextTurn(g){if(g.winner!=null||!g.seats.length)return;do g.turn=(g.turn
 function armTurn(g,now=Date.now()){
   if(g.winner!=null){g.deadline=0;g.phase='done';return}
   g.phase=g.rolled?'move':'roll';
-  g.deadline=now+(g.rolled?6000:10000);
+  g.deadline=now+10000;
 }
+function statsFor(g,seat){g.stats=g.stats||[0,1,2,3].map(()=>({moves:0,captures:0,sixes:0}));return g.stats[seat]}
 function makeGame(players){
   const seats={2:[0,2],3:[0,1,2],4:[0,1,2,3]}[players.length];
   if(!seats)return null;
   const names=[],photos=[];
   players.forEach((p,i)=>{p.seat=seats[i];names[p.seat]=p.name;photos[p.seat]=p.photo});
-  const g={seats:seats.slice(),t:[0,1,2,3].map(()=>[-1,-1,-1,-1]),turn:0,roll:6,rolled:false,sixes:0,winner:null,fin:[],miss:[0,0,0,0],start:Date.now(),seq:0,names,photos};
+  const g={seats:seats.slice(),t:[0,1,2,3].map(()=>[-1,-1,-1,-1]),turn:0,roll:6,rolled:false,sixes:0,winner:null,fin:[],miss:[0,1,2,3].map(()=>0),stats:[0,1,2,3].map(()=>({moves:0,captures:0,sixes:0})),start:Date.now(),seq:0,names,photos};
   armTurn(g);
   return g;
 }
@@ -36,6 +37,7 @@ function removeSeat(g,seat){
 }
 function doRoll(g){
   const s=cur(g),v=1+Math.floor(Math.random()*6);
+  if(v==6)statsFor(g,s).sixes++;
   g.roll=v;g.rolled=true;if(v==6)g.sixes++;
   const ms=mv(g,s);
   if(g.sixes==3||!ms.length){nextTurn(g);return[{e:'roll',s,v}]}
@@ -44,6 +46,8 @@ function doRoll(g){
 }
 function doMove(g,k){
   const s=cur(g),r=g.roll,p0=g.t[s][k];
+  const stats=statsFor(g,s);
+  stats.moves++;
   const at=(o,j)=>{const q=g.t[o][j];return q>=0&&q<=50?abs(o,q):-1};
   let lone=null;
   if(p0>=0&&p0<=50&&!SAFE.includes(abs(s,p0))){
@@ -57,6 +61,7 @@ function doMove(g,k){
     if(js.length==1)cap.push([o,js[0],g.t[o][js[0]]]);
   }
   if(lone!=null)cap.push([s,lone,g.t[s][lone]]);
+  stats.captures+=cap.filter(c=>c[0]!==s).length;
   cap.forEach(([o,j])=>g.t[o][j]=-1);
   const extra=r==6||p==56||cap.some(c=>c[0]!=s);
   if(g.t[s].every(q=>q==56)){
@@ -66,6 +71,16 @@ function doMove(g,k){
   }else if(extra){g.rolled=false;if(r!=6)g.sixes=0}
   else nextTurn(g);
   return[{e:'move',s,k,r,p0,cap,p}];
+}
+function chooseBotMove(g){
+  const s=cur(g),options=[];
+  for(const k of mv(g,s)){
+    const q=JSON.parse(JSON.stringify(g)),ev=doMove(q,k)[0],p=q.t[s][k];
+    const captures=ev.cap.filter(c=>c[0]!==s).length,own=ev.cap.length-captures;
+    options.push({k,score:(p-Math.max(0,ev.p0))+captures*24-own*40+(p==56?1000:0)});
+  }
+  options.sort((a,b)=>b.score-a.score);
+  return options.length?options[0].k:null;
 }
 
 export class Room {
@@ -229,6 +244,11 @@ export class Room {
       }
       return;
     }
+    if(d.a=='speaking'){
+      const p=(await this.state.storage.get('players')||[]).find(x=>x.id===id);
+      if(p&&!p.out)this.broadcast({a:'speaking',seat:p.seat,on:Boolean(d.on)},ws);
+      return;
+    }
     let players=(await this.state.storage.get('players'))||[];
     let g=(await this.state.storage.get('g'))||null;
     const hostPlayer=players.find(x=>!x.out)||players[0];
@@ -275,8 +295,7 @@ export class Room {
       const action=d.a=='act'?d.act:(d.a=='roll'?d.a:d.k);
       if(action=='roll'){if(g.rolled)return;ev=doRoll(g)}
       else{const ms=mv(g,cur(g));if(!g.rolled||!ms.includes(action))return;ev=doMove(g,action)}
-      g.miss=g.miss||[0,0,0,0];
-      if(g.winner!=null||cur(g)!==currentSeat)g.miss[currentSeat]=0;
+      g.miss=g.miss||[0,0,0,0];g.miss[currentSeat]=0;
       g.seq=(g.seq||0)+1;
       armTurn(g);
       await this.state.storage.put('g',g);
@@ -303,6 +322,7 @@ export class Room {
     p.off=true;
     const g=(await this.state.storage.get('g'))||null;
     await this.state.storage.put('players',players);
+    if(g&&p.seat>=0)this.broadcast({a:'speaking',seat:p.seat,on:false});
     const active=players.filter(x=>!x.out);
     const host=active[0]&&active[0].id;
     this.broadcast({a:'lobby',players,host});
@@ -360,7 +380,19 @@ export class Room {
       if(p){p.out=true;p.off=true}
       removeSeat(g,seat);
       ev.push({e:'out',s:seat,why:'time'});
-    }else nextTurn(g);
+    }else{
+      if(g.phase==='roll'){
+        ev.push(...doRoll(g));
+        if(g.winner==null&&cur(g)===seat&&g.rolled){
+          const k=chooseBotMove(g);
+          if(k!==null)ev.push(...doMove(g,k));
+        }
+      }else{
+        const k=chooseBotMove(g);
+        if(k!==null)ev.push(...doMove(g,k));
+        else nextTurn(g);
+      }
+    }
     g.seq=(g.seq||0)+1;
     armTurn(g,now);
     await this.state.storage.put('players',players);
