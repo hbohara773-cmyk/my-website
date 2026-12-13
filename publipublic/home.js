@@ -5,13 +5,12 @@ const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47],BO=[[0,0],[9,0],[9,9],[0,9]],
 const F={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),cv=$('#cv'),ctx=cv.getContext('2d');
 let x=ctx;
-let G=null,mode,mySeat,code='',myId='',players=[],host='',ws=null,pid,Q=[],busy=false,sent=false,hum=[],dlAt=0,lastPong=0,K=1,retry,botT,wl;
+let G=null,mode,mySeat,code='',myId='',players=[],host='',ws=null,pid,Q=[],busy=false,sent=false,hum=[],dlAt=0,serverOffset=0,lastPong=0,K=1,retry,botT,wl;
 function store(k,v){try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e.t);e.t=setTimeout(()=>e.classList.remove('on'),2000)}
 function show(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id==id))}
 function openM(h){$('#mb').innerHTML=h;$('#modal').classList.add('on')}
 function closeM(){$('#app').classList.remove('blur');$('#modal').classList.remove('on')}
-function online(){openM('<h2>🌐 Online match</h2><p>Matching with online players needs a server update. Coming soon.</p><button class="btn" onclick="closeM()">OK</button>')}
 // fits every screen, including "desktop site"
 let fw=0,fh=0;
 function fit(){const w=document.documentElement.clientWidth||innerWidth,h=innerHeight;

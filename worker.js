@@ -63,6 +63,11 @@ export default {
     }
 
     // Join a room over WebSocket: /ws/HBXXXX
+    if(url.pathname==='/match'&&request.headers.get('Upgrade')==='websocket'){
+      const stub=env.ROOM.get(env.ROOM.idFromName('global-matchmaker'));
+      return stub.fetch(request);
+    }
+
     const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]{6})$/);
     if (m) {
       const code = m[1].toUpperCase();

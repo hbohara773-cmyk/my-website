@@ -81,12 +81,13 @@ if(e.e=='roll'){const d=dieEl(e.s);d.classList.remove('spin');void d.offsetWidth
 if(e.e=='move'){const{s,k}=e,from=pos(s,k);
 if(e.p0<0){snd('open');G.t[s][k]=0;glide(s,k,from,280);await wait(300)}else{G.t[s][k]=e.p0;for(let i=0;i<e.r&&G===g0;i++){const f=pos(s,k);G.t[s][k]++;glide(s,k,f,150,i&1?1:-1);FP.push([f[0],f[1],s,performance.now()]);snd('step');await wait(160)}const q=e.p0+e.r;if(q<=50&&[8,21,34,47].includes(abs(s,q))&&G===g0)snd('safe');if(q==56&&G===g0)snd('home')}
 if(e.cap.length&&G===g0){snd('kill');let long=0;e.cap.forEach(([o,j,q])=>{const pts=[];for(let z=q;z>=0;z--)pts.push(posP(o,j,z));pts.push(posP(o,j,-1));G.t[o][j]=-1;const d=Math.min(1300,45*pts.length+250);long=Math.max(long,d);AN[o+'-'+j]={pts,from:pts[0],t0:performance.now(),d}});await wait(long+40)}}
-if(e.e=='miss'){toast(G.names[e.s]+' missed a turn');await wait(300)}}
+}
 }catch(err){console.error(err)}
-const out=m.ev.find(e=>e.e=='out');if(out){snd('out');toast(m.g.names[out.s]+(out.why=='time'?' is out (time up)':' left'))}
+const miss=m.ev.find(e=>e.e=='miss');if(miss)toast(m.g.names[miss.s]+' missed a turn ('+miss.count+'/4)');
+const out=m.ev.find(e=>e.e=='out');if(out){snd('out');toast(m.g.names[out.s]+(out.why=='time'?' is out after 4 missed turns':' left'))}
 if(G!==g0)continue;
 const ended=m.g.winner!=null&&(!G||G.winner==null);
-G=JSON.parse(JSON.stringify(m.g));dlAt=G.dl?performance.now()+Math.min(10000,G.dl-m.now):0;
+G=JSON.parse(JSON.stringify(m.g));G.miss=G.miss||[0,0,0,0];dlAt=G.deadline?performance.now()+Math.max(0,G.deadline-(Date.now()-serverOffset)):0;
 if(mode=='on'&&G.winner==null)closeIfFinal();
 die(G.roll,cur(G));if(ended)final()}
 busy=false;sent=false;ui()}
@@ -95,12 +96,12 @@ function closeIfFinal(){if($('#mb').dataset.f){delete $('#mb').dataset.f;closeM(
 let turnKey='';
 function ui(){if(!G)return;const s=cur(G);if(!busy&&G.winner==null&&turnKey!==G.start+':'+s){turnKey=G.start+':'+s;if(mine())snd('turn')}$('#tl').style.color=C[s];for(let i=0;i<4;i++)$('#d'+i).style.opacity=i===s?1:.45;dieEl(s).style.borderColor=C[s];$('#dice').style.opacity=mine()&&!G.rolled?1:.65;
 $('#tl').textContent=G.winner!=null?'Game over':(mode=='on'&&s===mySeat)?'Your turn ('+CN[s]+')':G.names[s]+"'s turn ("+CN[s]+')';
-for(let i=0;i<4;i++){const e=$('#p'+i),p=players.find(p=>p.seat===i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i);
+for(let i=0;i<4;i++){const e=$('#p'+i),p=players.find(p=>p.seat===i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i),miss=G.miss[i]||0;
 e.style.visibility=G.seats.includes(i)?'visible':'hidden';e.classList.toggle('on',on);
-e.querySelector('.meta').innerHTML=CN[i]+(rk>=0?' '+medal(rk):'')+(mode=='on'?'<br>'+'●'.repeat(4-G.miss[i])+'○'.repeat(G.miss[i])+(p&&p.off?' 📴':''):'')+(on&&dlAt?'<br><span id="sec"></span>':'')}
+e.querySelector('.meta').innerHTML=CN[i]+(rk>=0?' '+medal(rk):'')+(mode=='on'?'<br>'+'●'.repeat(4-miss)+'○'.repeat(miss)+(p&&p.off?' 📴':''):'')+(on&&G.deadline?'<br><span id="sec"></span>':'')}
 clearTimeout(botT);if(G.winner!=null||busy)return;
 if(mode=='cpu'&&!mine())botT=setTimeout(()=>act(G.rolled?{a:'move',k:pick(G)}:{a:'roll'}),600)}
-setInterval(()=>{const e=$('#sec');if(e)e.textContent='⏱ '+Math.max(0,Math.ceil((dlAt-performance.now())/1000))+'s'},250);
+setInterval(()=>{const e=$('#sec');if(e&&G&&G.deadline)e.textContent=(G.phase=='move'?'Move':'Roll')+' · '+Math.max(0,Math.ceil((dlAt-performance.now())/1000))+'s'},250);
 function act(o){if(!G||busy||sent||G.winner!=null)return;
 if(mode=='on'){if(ws&&ws.readyState==1){sent=true;setTimeout(()=>sent=false,2500);send({...o,seq:G.seq})}return}
 const g=JSON.parse(JSON.stringify(G)),ev=o.a=='roll'?(g.rolled?[]:roll(g)):[move(g,o.k)];if(!ev.length)return;g.seq++;push({g,ev})}
