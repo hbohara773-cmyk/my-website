@@ -1,5 +1,6 @@
 const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47];
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_LIFE=300000; // 5 minutes to start the game
 const abs=(s,p)=>(ST[s]+p)%52;
 const cur=g=>g.seats[g.turn];
 const pub=ps=>ps.map(({pid,...r})=>r);
@@ -89,16 +90,39 @@ export class Room {
   async fetch(request){
     const url=new URL(request.url);
     if(url.pathname=='/_match'||url.pathname=='/match')return this.joinMatchmaking(request,url);
+    // Room info for the invite page (state, host name, players, expiry)
+    if(url.pathname=='/info'){
+      const st=this.state.storage;
+      const J=o=>new Response(JSON.stringify(o),{headers:{'content-type':'application/json','cache-control':'no-store'}});
+      if(!(await st.get('created')))return J({state:'notfound'});
+      const pl=((await st.get('players'))||[]).filter(x=>!x.out);
+      const gm=await st.get('g');
+      const exp=(await st.get('expiresAt'))||0;
+      let state='open';
+      if(gm)state='started';
+      else if((await st.get('expired'))||(exp&&Date.now()>=exp))state='expired';
+      else if(pl.length>=4)state='full';
+      return J({state,host:pl[0]?pl[0].name:'A friend',players:pl.length,expiresAt:exp,serverNow:Date.now()});
+    }
     if(url.pathname=='/init'){
       if(await this.state.storage.get('created'))return new Response('Room already exists',{status:409});
       await this.state.storage.put('created',Date.now());
       const auto=new URLSearchParams(url.search);
-      if(auto.get('auto')=='1')await this.state.storage.put('autoMatch',{players:Math.max(2,Math.min(4,Number(auto.get('players'))||4)),firstJoined:0});
-      await this.state.storage.setAlarm(Date.now()+7200000);
+      if(auto.get('auto')=='1'){
+        await this.state.storage.put('autoMatch',{players:Math.max(2,Math.min(4,Number(auto.get('players'))||4)),firstJoined:0});
+        await this.state.storage.setAlarm(Date.now()+7200000);
+      }else{
+        // Friends room: must start within 5 minutes
+        const exp=Date.now()+ROOM_LIFE;
+        await this.state.storage.put('expiresAt',exp);
+        await this.state.storage.setAlarm(exp);
+      }
       return new Response('ok');
     }
     if(request.headers.get('Upgrade')!='websocket')return new Response('Expected WebSocket',{status:426});
     if(!(await this.state.storage.get('created')))return this.reject('notfound');
+    const exp0=(await this.state.storage.get('expiresAt'))||0;
+    if(exp0&&!(await this.state.storage.get('g'))&&(await this.state.storage.get('expired')||Date.now()>=exp0))return this.reject('expired');
     const pid=url.searchParams.get('pid')||'';
     const name=((url.searchParams.get('name')||'').trim()||'Player').slice(0,14);
     const photoRaw=(url.searchParams.get('photo')||'').slice(0,600);
@@ -117,7 +141,7 @@ export class Room {
       players.push(p);
     }
     await this.state.storage.put('players',players);
-    await this.state.storage.setAlarm(Date.now()+7200000);
+    await this.state.storage.setAlarm(exp0&&!g?exp0:Date.now()+7200000);
     if(g&&g.winner==null&&p.seat>=0){
       g.miss=g.miss||[0,0,0,0];g.miss[p.seat]=0;
       if(cur(g)===p.seat)armTurn(g);
@@ -141,7 +165,7 @@ export class Room {
     const pair=new WebSocketPair(),[client,server]=Object.values(pair);
     this.state.acceptWebSocket(server);
     server.serializeAttachment({id:p.id,mutes:[]});
-    server.send(JSON.stringify({a:'welcome',id:p.id,players:pub(players),host,g}));
+    server.send(JSON.stringify({a:'welcome',id:p.id,players:pub(players),host,g,expiresAt:g?0:exp0,serverNow:Date.now()}));
     if(g)server.send(JSON.stringify({a:'state',g,ev:[],serverNow:Date.now()}));
     else if(auto)server.send(JSON.stringify({a:'waiting',reason:`Players online: ${players.filter(x=>!x.out&&!x.off).length}/${expected}. Waiting for the match to fill.`}));
     this.broadcast({a:'lobby',players:pub(players),host},server);
@@ -276,6 +300,8 @@ export class Room {
     }
     if(d.a=='start'){
       if(id!==host||g)return;
+      const expS=(await this.state.storage.get('expiresAt'))||0;
+      if(expS&&Date.now()>=expS){this.broadcast({a:'expired'});return}
       const active=players.filter(p=>!p.out);
       const nextGame=makeGame(active);
       if(!nextGame)return;
@@ -353,6 +379,18 @@ export class Room {
     }
     let g=(await this.state.storage.get('g'))||null;
     const auto=await this.state.storage.get('autoMatch');
+    // Friends room that was never started: expire after 5 minutes
+    const expAt=await this.state.storage.get('expiresAt');
+    if(!g&&!auto&&expAt){
+      const nowE=Date.now();
+      if(await this.state.storage.get('expired')){await this.state.storage.deleteAll();return}
+      if(nowE<expAt){await this.state.storage.setAlarm(expAt);return}
+      await this.state.storage.put('expired',true);
+      this.broadcast({a:'expired'});
+      for(const w of this.state.getWebSockets())try{w.close(1000,'expired')}catch{}
+      await this.state.storage.setAlarm(nowE+600000);
+      return;
+    }
     if(!g&&auto){
       const players=(await this.state.storage.get('players'))||[];
       const sockets=this.state.getWebSockets();
