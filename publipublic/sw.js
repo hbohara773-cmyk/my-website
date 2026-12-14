@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v2';
+const CACHE = 'hb-ludo-v3';
 
 const FILES = [
   './',
@@ -21,7 +21,9 @@ const FILES = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(FILES))
+    caches.open(CACHE).then(cache =>
+      cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))
+    )
   );
   self.skipWaiting();
 });
@@ -36,6 +38,9 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+
+  // Room को जानकारी cache नगर्ने, सधैं server बाट ल्याउने
+  if (new URL(event.request.url).pathname.startsWith('/api/')) return;
 
   event.respondWith(
     caches.match(event.request).then(cached => {
