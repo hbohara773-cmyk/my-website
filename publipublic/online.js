@@ -1,5 +1,6 @@
 // ---------- online ----------
-function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
+let resuming=false; // true while auto-rejoining after the app was closed
+function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 let matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
 function online(){openM('<h2>🌐 Find a match</h2><p>Search for up to 30 seconds. Four players start immediately; groups of two or three start when the timer ends. If only one player is online, the search keeps waiting for another player.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
@@ -38,16 +39,17 @@ w.onerror=()=>{toast('Secure room connection failed. Opening HTTPS…');setTimeo
 setInterval(()=>{if(!code||!ws)return;if(ws.readyState<2&&Date.now()-lastPong>15000)return connect();send({a:'ping',t:Date.now()})},4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code){lastPong=Date.now()-11000;if(!ws||ws.readyState>1)connect();else send({a:'ping',t:Date.now()});audio()}});
 function onMsg(d){
-if(d.a=='welcome'||d.a=='lobby'){if(d.id){if(d.expiresAt&&d.serverNow)expAt=d.expiresAt-d.serverNow+Date.now();else if(d.a=='welcome')expAt=0;myId=d.id;sent=false;store('room',code);for(const id in muted)if(muted[id])send({a:'mute',id,on:true})}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
-else if(d.a=='state'){if(d.serverNow)serverOffset=Date.now()-d.serverNow;if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
+if(d.a=='welcome'||d.a=='lobby'){if(d.id){resuming=false;if(d.expiresAt&&d.serverNow)expAt=d.expiresAt-d.serverNow+Date.now();else if(d.a=='welcome')expAt=0;myId=d.id;sent=false;store('room',code);store('gtype',gameType);for(const id in muted)if(muted[id])send({a:'mute',id,on:true})}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
+else if(d.a=='state'){if(d.g.winner!=null)store('room','-');if(d.serverNow)serverOffset=Date.now()-d.serverNow;if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
 else if(d.a=='waiting'){const s=$('#room-status');if(s)s.textContent=d.reason}
 else if(d.a=='speaking'){if(d.on)speakingUntil[d.seat]=Date.now()+1500;else delete speakingUntil[d.seat]}
 else if(d.a=='pong'){networkPing(Date.now()-d.t)}
 else{
 const msgs={full:'This room is full. Please create another room and play.',notfound:'Room not found.',started:"This game has already started. You can't join this room.",expired:'This room has expired. Please create a new room.',out:'You are out of this match.'};
 const msg=msgs[d.a]||'Error';
+const silent=resuming&&d.a!='out';resuming=false;store('room','-');
 if(mode=='on')leave();
-openM('<h2>🎲 HB LUDO</h2><p>'+esc(msg)+'</p><button class="btn" onclick="closeM()">OK</button>');
+if(!silent)openM('<h2>🎲 HB LUDO</h2><p>'+esc(msg)+'</p><button class="btn" onclick="closeM()">OK</button>');
 }}
 function lobby(){const rc=$('#rc');if(rc)rc.textContent=code;const active=players.filter(p=>!p.out);const pl=$('#pl');if(pl)pl.innerHTML=active.map(p=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${p.id===host?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${active.length}/4</p>`;const status=$('#room-status');if(status)status.textContent='';const sb=$('#sb');if(sb)sb.style.display=host===myId?'':'none'}
 function networkStatus(status){const p=$('#ping');if(p){p.className='net-status '+status;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+ (status==='live'?'LIVE':status==='reconnecting'?'RECONNECTING':'CONNECTING')+'</span>'}const live=$('#lobby-live');if(live)live.classList.toggle('on',status==='live')}
@@ -125,11 +127,10 @@ const t=$('#rt');if(t)t.textContent=expAt?'⏳ Room closes in '+fmtT(expAt-Date.
 },500);
 
 function shareRoom(){
-const link=location.origin+'/?join='+code;
-const text=`🎲 HB LUDO — ${myName()} invited you to play!\nRoom code: ${code}`+(expAt?` · Room closes in ${fmtT(expAt-Date.now())}`:'')+`\nTap to join:`;
-if(navigator.share)navigator.share({title:'HB LUDO',text,url:link}).catch(()=>{});
-else if(navigator.clipboard)navigator.clipboard.writeText(text+' '+link).then(()=>toast('Invite copied'));
-else toast(link);
+const text='🎲 HB LUDO\n'+location.origin+'/?join='+code;
+if(navigator.share)navigator.share({text}).catch(()=>{});
+else if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>toast('Invite copied'));
+else toast(text);
 }
 
 // Invite link page: /?join=CODE
@@ -144,4 +145,16 @@ const end=j.expiresAt-j.serverNow+Date.now();
 openM('<h2>🎲 HB LUDO</h2><p><b>'+esc(j.host)+'</b> invited you to play!</p><p>Room <b>'+c+'</b> · closes in <b id="inv-t">'+fmtT(end-Date.now())+'</b></p><button class="btn neon-share" onclick="closeM();begin(\''+c+'\')">Join game</button>');
 const iv=setInterval(()=>{const e=$('#inv-t');if(!e)return clearInterval(iv);e.textContent=fmtT(end-Date.now())},500);
 }
-addEventListener('load',checkInvite);
+
+// App was closed during a room/game: rejoin it automatically
+function hbResume(){
+const c=store('room')||'';
+if(!/^HB[A-Z0-9]{4}$/.test(c))return false;
+const join=(new URLSearchParams(location.search).get('join')||'').toUpperCase();
+if(join&&join!==c)return false; // a different invite takes priority
+if(join)history.replaceState(null,'',location.pathname);
+resuming=true;
+begin(c,store('gtype')==='Online');
+return true;
+}
+addEventListener('load',()=>{if(!hbResume())checkInvite()});
