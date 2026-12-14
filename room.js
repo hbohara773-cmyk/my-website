@@ -2,6 +2,7 @@ const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47];
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const abs=(s,p)=>(ST[s]+p)%52;
 const cur=g=>g.seats[g.turn];
+const pub=ps=>ps.map(({pid,...r})=>r);
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
 function nextTurn(g){if(g.winner!=null||!g.seats.length)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
 function armTurn(g,now=Date.now()){
@@ -139,10 +140,10 @@ export class Room {
     const pair=new WebSocketPair(),[client,server]=Object.values(pair);
     this.state.acceptWebSocket(server);
     server.serializeAttachment({id:p.id,mutes:[]});
-    server.send(JSON.stringify({a:'welcome',id:p.id,players,host,g}));
+    server.send(JSON.stringify({a:'welcome',id:p.id,players:pub(players),host,g}));
     if(g)server.send(JSON.stringify({a:'state',g,ev:[],serverNow:Date.now()}));
     else if(auto)server.send(JSON.stringify({a:'waiting',reason:`Players online: ${players.filter(x=>!x.out&&!x.off).length}/${expected}. Waiting for the match to fill.`}));
-    this.broadcast({a:'lobby',players,host},server);
+    this.broadcast({a:'lobby',players:pub(players),host},server);
     if(newlyStarted)this.broadcast({a:'state',g,ev:[],serverNow:Date.now()},server);
     return new Response(null,{status:101,webSocket:client});
   }
@@ -213,6 +214,7 @@ export class Room {
     return new Response(null,{status:101,webSocket:client});
   }
   async webSocketMessage(ws,raw){
+    if((typeof raw=='string'?raw.length:raw.byteLength)>(typeof raw=='string'?2000:8000))return;
     if(typeof raw!='string'){
       const sender=ws.deserializeAttachment()||{};
       if(sender.matchmaking)return;
@@ -260,7 +262,7 @@ export class Room {
         await this.state.storage.put('players',players);
         const active=players.filter(x=>!x.out);
         const nextHost=active[0];
-        if(nextHost)this.broadcast({a:'lobby',players,host:nextHost.id});
+        if(nextHost)this.broadcast({a:'lobby',players:pub(players),host:nextHost.id});
         if(g&&g.winner==null){
           removeSeat(g,p.seat);
           g.seq=(g.seq||0)+1;
@@ -325,7 +327,7 @@ export class Room {
     if(g&&p.seat>=0)this.broadcast({a:'speaking',seat:p.seat,on:false});
     const active=players.filter(x=>!x.out);
     const host=active[0]&&active[0].id;
-    this.broadcast({a:'lobby',players,host});
+    this.broadcast({a:'lobby',players:pub(players),host});
     if(g)this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
   }
   async webSocketError(ws){try{ws.close(1011,'error')}catch{}}
@@ -398,7 +400,7 @@ export class Room {
     await this.state.storage.put('players',players);
     await this.state.storage.put('g',g);
     const active=players.filter(x=>!x.out),host=active[0]&&active[0].id;
-    this.broadcast({a:'lobby',players,host});
+    this.broadcast({a:'lobby',players:pub(players),host});
     if(g.winner!=null)await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(g.deadline);
     this.broadcast({a:'state',g,ev,serverNow:Date.now()});
