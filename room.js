@@ -311,6 +311,8 @@ export class Room {
       g=nextGame;
       await this.state.storage.put('g',g);
       await this.state.storage.setAlarm(g.deadline);
+      // send the new seats first, so every player knows their own turn
+      this.broadcast({a:'lobby',players:pub(players),host});
       this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
       return;
     }
@@ -401,6 +403,8 @@ export class Room {
         await this.state.storage.put('players',players);
         await this.state.storage.put('g',g);
         await this.state.storage.setAlarm(g.deadline);
+        const first=players.find(x=>!x.out);
+        this.broadcast({a:'lobby',players:pub(players),host:first&&first.id});
         this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
       }else{
         const status=JSON.stringify({a:'waiting',reason:`Only ${active.length} player online. Waiting for at least 1 more player.`});
