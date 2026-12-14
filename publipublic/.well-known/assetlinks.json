@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.hb.ludo",
+        "sha256_cert_fingerprints": ["6A:09:EE:6A:14:D6:39:56:32:FC:25:33:FE:71:18:2E:3F:8A:B5:FD:48:5C:A9:1D:01:BE:24:5E:F5:C8:0C:BF"]
+      }
+    }]
