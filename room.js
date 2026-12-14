@@ -101,7 +101,8 @@ export class Room {
     if(!(await this.state.storage.get('created')))return this.reject('notfound');
     const pid=url.searchParams.get('pid')||'';
     const name=((url.searchParams.get('name')||'').trim()||'Player').slice(0,14);
-    const photo=(url.searchParams.get('photo')||'').slice(0,600);
+    const photoRaw=(url.searchParams.get('photo')||'').slice(0,600);
+    const photo=/^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s"'<>\\]*$/i.test(photoRaw)?photoRaw:'';
     let players=(await this.state.storage.get('players'))||[];
     let g=(await this.state.storage.get('g'))||null;
     let p=players.find(x=>x.pid&&x.pid===pid);
