@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v3';
+const CACHE = 'hb-ludo-v4';
 
 const FILES = [
   './',
@@ -39,7 +39,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
 
-  // Room को जानकारी cache नगर्ने, सधैं server बाट ल्याउने
+  // Room को जानकारी cache नगर्ने
   if (new URL(event.request.url).pathname.startsWith('/api/')) return;
 
   event.respondWith(
