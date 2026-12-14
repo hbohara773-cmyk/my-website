@@ -108,18 +108,34 @@ export default {
       return stub.fetch(request);
     }
 
-    // Invite link (/?join=HBXXXX): add WhatsApp/Messenger preview (title, description, icon)
+    // Invite link (/?join=HBXXXX): WhatsApp/Messenger preview
     const jc = (url.searchParams.get('join') || '').toUpperCase();
     if (url.pathname === '/' && /^HB[A-Z0-9]{4}$/.test(jc)) {
-      const res = await env.ASSETS.fetch(request);
+      let desc = 'Room ' + jc + ' · Tap to join';
+      try {
+        const stub = env.ROOM.get(env.ROOM.idFromName(jc));
+        const j = await (await stub.fetch('https://room/info')).json();
+        if (j.expiresAt) {
+          const t = new Date(j.expiresAt).toLocaleTimeString('en-US', {
+            timeZone: 'Asia/Kathmandu', hour: 'numeric', minute: '2-digit',
+          });
+          desc = '⏳ Room closes at ' + t + ' (Nepal time) · 👉 Tap to JOIN';
+        }
+      } catch (e) {}
+
+      const res = await env.ASSETS.fetch(new Request(url.origin + '/'));
       const meta =
-        '<meta property="og:title" content="🎲 HB LUDO — You\'re invited!">' +
-        '<meta property="og:description" content="Join my Ludo room ' + jc + ' and play now. The room closes soon!">' +
-        '<meta property="og:image" content="' + url.origin + '/hb-ludo-app-512.png">' +
+        '<meta property="og:title" content="🎲 HB LUDO">' +
+        '<meta property="og:description" content="' + desc + '">' +
+        '<meta property="og:image" content="' + url.origin + '/hb-ludo-app-icon-512.png">' +
         '<meta property="og:type" content="website">';
-      return new HTMLRewriter()
+      const out = new HTMLRewriter()
+        .on('meta[property^="og:"]', { element(e) { e.remove(); } })
         .on('head', { element(e) { e.append(meta, { html: true }); } })
         .transform(res);
+      const headers = new Headers(out.headers);
+      headers.set('cache-control', 'no-store');
+      return new Response(out.body, { status: out.status, headers });
     }
 
     // Everything else is the static site.
