@@ -13,6 +13,13 @@ function newCode() {
   return s;
 }
 
+// Block requests that come from a different website (browsers always send Origin on POST/WebSocket).
+function badOrigin(request, url) {
+  const o = request.headers.get('Origin');
+  if (!o) return false;
+  try { return new URL(o).host !== url.host; } catch { return true; }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -32,6 +39,7 @@ export default {
 
     // Create a room: returns { code }
     if (url.pathname === '/api/room' && request.method === 'POST') {
+      if (badOrigin(request, url)) return new Response('Forbidden', { status: 403 });
       if (!env.ROOM) {
         return new Response(JSON.stringify({ error: 'Room service binding is unavailable' }), {
           status: 503,
@@ -50,7 +58,7 @@ export default {
           }
         } catch (err) {
           console.error('Room initialization failed', err);
-          return new Response(JSON.stringify({ error: String(err && err.message || err || 'Room initialization failed') }), {
+          return new Response(JSON.stringify({ error: 'Room initialization failed' }), {
             status: 500,
             headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
           });
@@ -64,12 +72,14 @@ export default {
 
     // Join a room over WebSocket: /ws/HBXXXX
     if(url.pathname==='/match'&&request.headers.get('Upgrade')==='websocket'){
+      if (badOrigin(request, url)) return new Response('Forbidden', { status: 403 });
       const stub=env.ROOM.get(env.ROOM.idFromName('global-matchmaker'));
       return stub.fetch(request);
     }
 
     const m = url.pathname.match(/^\/ws\/([A-Za-z0-9]{6})$/);
     if (m) {
+      if (badOrigin(request, url)) return new Response('Forbidden', { status: 403 });
       const code = m[1].toUpperCase();
       const stub = env.ROOM.get(env.ROOM.idFromName(code));
       return stub.fetch(request);
