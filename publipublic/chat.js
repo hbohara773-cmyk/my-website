@@ -425,7 +425,7 @@
     }
   }
   function enterCat() {
-    cat.style.display = '';
+    cat.style.display = 'block';
     cat.style.transition = 'top .25s ease';
     cat.style.left = '-80px';
     void cat.offsetWidth;
