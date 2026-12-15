@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v6';
+const CACHE = 'hb-ludo-v7';
 
 const FILES = [
   './',
