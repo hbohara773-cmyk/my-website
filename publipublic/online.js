@@ -1,7 +1,7 @@
 // ---------- online ----------
-let resuming=false; // true while auto-rejoining after the app was closed
+var hbResuming=false; // true while auto-rejoining after the app was closed
 function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
-let matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
+var matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
 function online(){openM('<h2>🌐 Find a match</h2><p>Search for up to 30 seconds. Four players start immediately; groups of two or three start when the timer ends. If only one player is online, the search keeps waiting for another player.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
 function findMatch(){
@@ -39,7 +39,7 @@ w.onerror=()=>{toast('Secure room connection failed. Opening HTTPS…');setTimeo
 setInterval(()=>{if(!code||!ws)return;if(ws.readyState<2&&Date.now()-lastPong>15000)return connect();send({a:'ping',t:Date.now()})},4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code){lastPong=Date.now()-11000;if(!ws||ws.readyState>1)connect();else send({a:'ping',t:Date.now()});audio()}});
 function onMsg(d){
-if(d.a=='welcome'||d.a=='lobby'){if(d.id){resuming=false;if(d.expiresAt&&d.serverNow)expAt=d.expiresAt-d.serverNow+Date.now();else if(d.a=='welcome')expAt=0;myId=d.id;sent=false;store('room',code);store('gtype',gameType);for(const id in muted)if(muted[id])send({a:'mute',id,on:true})}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
+if(d.a=='welcome'||d.a=='lobby'){if(d.id){hbResuming=false;if(d.expiresAt&&d.serverNow)expAt=d.expiresAt-d.serverNow+Date.now();else if(d.a=='welcome')expAt=0;myId=d.id;sent=false;store('room',code);store('gtype',gameType);for(const id in muted)if(muted[id])send({a:'mute',id,on:true})}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
 else if(d.a=='state'){if(d.g.winner!=null)store('room','-');if(d.serverNow)serverOffset=Date.now()-d.serverNow;if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
 else if(d.a=='waiting'){const s=$('#room-status');if(s)s.textContent=d.reason}
 else if(d.a=='speaking'){if(d.on)speakingUntil[d.seat]=Date.now()+1500;else delete speakingUntil[d.seat]}
@@ -48,7 +48,7 @@ else if(d.a=='chat'){window.HBChat&&HBChat.receive(d)}
 else{
 const msgs={full:'This room is full. Please create another room and play.',notfound:'Room not found.',started:"This game has already started. You can't join this room.",expired:'This room has expired. Please create a new room.',out:'You are out of this match.'};
 const msg=msgs[d.a]||'Error';
-const silent=resuming&&d.a!='out';resuming=false;store('room','-');
+const silent=hbResuming&&d.a!='out';hbResuming=false;store('room','-');
 if(mode=='on')leave();
 if(!silent)openM('<h2>🎲 HB LUDO</h2><p>'+esc(msg)+'</p><button class="btn" onclick="closeM()">OK</button>');
 }}
@@ -73,9 +73,9 @@ toast(e.message||'Could not create room. Please try again.');
 }
 function joinRoom(){const v=$('#jc').value.trim();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');begin(v)}
 // ---------- voice: 16k/8k ADPCM over the same socket ----------
-const STEP=[];for(let i=0,v=7;i<89;i++){STEP.push(Math.min(32767,Math.round(v)));v*=1.1}
-const IDX=[-1,-1,-1,-1,2,4,6,8],clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let mic=null,proc,src,hang=0,idx=0,muted={},nextAt={},hearing=0,talking=false;
+var STEP=[];for(let i=0,v=7;i<89;i++){STEP.push(Math.min(32767,Math.round(v)));v*=1.1}
+var IDX=[-1,-1,-1,-1,2,4,6,8],clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+var mic=null,proc,src,hang=0,idx=0,muted={},nextAt={},hearing=0,talking=false;
 function encode(f,low){const out=new Uint8Array(5+(f.length>>1)),dv=new DataView(out.buffer);let pred=clamp(Math.round(f[0]*32767),-32768,32767);out[0]=mySeat;out[1]=low;out[2]=idx;dv.setInt16(3,pred,true);
 for(let i=0;i<(f.length&~1);i++){const st=STEP[idx];let d=f[i]*32767-pred,c=0;if(d<0){c=8;d=-d}const q=Math.min(7,Math.floor(d*4/st));c|=q;const dq=(q+.5)*st/4;pred=clamp(pred+(c&8?-dq:dq),-32768,32767)|0;idx=clamp(idx+IDX[q],0,88);out[5+(i>>1)]|=c<<(i&1?4:0)}return out}
 function play(ab){const a=audio();if(!a||ab.byteLength<6)return;const u=new Uint8Array(ab),n=u[0],rate=u[1]?8000:16000,speaker=players.find(p=>p.seat===n);if(speaker&&muted[speaker.id])return;let i=Math.min(88,u[2]),pred=new DataView(ab).getInt16(3,true);
@@ -83,7 +83,7 @@ const f=new Float32Array((u.length-5)*2);for(let j=0;j<f.length;j++){const c=(u[
 let energy=0;for(let j=0;j<f.length;j++)energy+=f[j]*f[j];if(Math.sqrt(energy/f.length)>.012)speakingUntil[n]=Date.now()+400;
 const b=a.createBuffer(1,f.length,rate);b.copyToChannel(f,0);const s=a.createBufferSource();s.buffer=b;s.connect(output(a));
 let t=nextAt[n]||0;if(t<a.currentTime||t>a.currentTime+1)t=a.currentTime+.22;s.start(t);nextAt[n]=t+b.duration;hearing=Date.now()+b.duration*1000+250}
-let outNode,pend=[],prev=null,chain=[];
+var outNode,pend=[],prev=null,chain=[];
 function output(a){if(!outNode){outNode=a.createDynamicsCompressor();outNode.threshold.value=-26;outNode.ratio.value=4;const g=a.createGain();g.gain.value=1.5;outNode.connect(g);g.connect(a.destination)}return outNode}
 async function togMic(){if(mic)return micOff();const a=audio();if(!a)return toast('Audio is not supported in this browser');
 try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}catch(e){return toast('Please allow the microphone')}
@@ -113,7 +113,7 @@ const st=document.createElement('style');
 st.textContent='.neon-share{border:2px solid #00e5ff!important;color:#fff!important;background:#0d0a2a!important;box-shadow:0 0 12px #00e5ff,inset 0 0 8px #00e5ff55;text-shadow:0 0 6px #00e5ff;animation:nsp 2s ease-in-out infinite}@keyframes nsp{50%{box-shadow:0 0 22px #00e5ff,inset 0 0 12px #00e5ff88}}.room-timer{color:#f7c815;font-weight:700;text-align:center;margin:8px 0}';
 document.head.appendChild(st);
 })();
-const fmtT=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+var fmtT=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 
 // Lobby screen: countdown + Share button (added once, updated every 0.5s)
 setInterval(()=>{
@@ -154,7 +154,7 @@ if(!/^HB[A-Z0-9]{4}$/.test(c))return false;
 const join=(new URLSearchParams(location.search).get('join')||'').toUpperCase();
 if(join&&join!==c)return false; // a different invite takes priority
 if(join)history.replaceState(null,'',location.pathname);
-resuming=true;
+hbResuming=true;
 begin(c,store('gtype')==='Online');
 return true;
 }
