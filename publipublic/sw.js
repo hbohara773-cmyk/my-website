@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v8';
+const CACHE = 'hb-ludo-v9';
 
 const FILES = [
   './',
@@ -6,16 +6,16 @@ const FILES = [
   './manifest.json',
   './style.css?v=5',
   './loading.js?v=1',
-  './home.js?v=26',
-  './sound.js?v=26',
-  './profile.js?v=26',
-  './board.js?v=26',
-  './pieces.js?v=26',
-  './game.js?v=26',
-  './online.js?v=26',
-  './back.js?v=26',
-  './season.js?v=26',
-  './chat.js?v=26',
+  './home.js?v=27',
+  './sound.js?v=27',
+  './profile.js?v=27',
+  './board.js?v=27',
+  './pieces.js?v=27',
+  './game.js?v=27',
+  './online.js?v=27',
+  './back.js?v=27',
+  './season.js?v=27',
+  './chat.js?v=27',
   './hb-ludo-app-icon-192.png',
   './hb-ludo-app-icon-512.png'
 ];
@@ -48,7 +48,7 @@ self.addEventListener('fetch', event => {
 
   // Network-first: पुरानो र नयाँ फाइल मिसिन नदिन
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'reload' })
       .then(res => {
         if (res && res.status === 200) {
           const copy = res.clone();
