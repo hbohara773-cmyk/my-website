@@ -119,10 +119,10 @@ const g=JSON.parse(JSON.stringify(G)),ev=o.a=='roll'?(g.rolled?[]:roll(g)):[move
 function tapDice(p){if(!G||(p!==undefined&&p!==cur(G)))return;if(mine()&&!G.rolled)act({a:'roll'})}
 cv.onclick=e=>{if(!mine()||!G.rolled||busy)return;const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*15,py=(e.clientY-b.top)/b.height*15,ms=mv(G,cur(G));
 const near=ms.map(k=>{const[a,c]=pos(cur(G),k);return[Math.hypot(a-px,c-py),k]}).sort((a,b)=>a[0]-b[0])[0];if(near&&near[0]<1)act({a:'move',k:near[1]})};
-function enter(){show('game');$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';
+function enter(){show('game');if(window.HBChat){HBChat.init({send:p=>send({a:'chat',...p}),myColor:()=>CN[mySeat]?CN[mySeat].toLowerCase():'red',anchors:{red:'#p0',green:'#p1',yellow:'#p2',blue:'#p3'}});HBChat.setVisible(mode=='on')}$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';
 try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
 function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the game?</h2><button class="btn" onclick="leave()">Leave</button><button class="btn" onclick="closeM()">Stay</button>')}
-function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home')}
+function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home');window.HBChat&&HBChat.setVisible(false)}
 function again(){send({a:'start'})}
 function final(){snd('win');const me=mode=='cpu'?hum[0]:mySeat,position=G.fin.indexOf(me),place=position<0?'Out':['1st','2nd','3rd','4th'][position],st=(G.stats||[])[me]||{moves:0,captures:0,sixes:0},result=position===0?'Won':position<0?'Out':'Rank '+(position+1),historyType=mode=='cpu'?'Offline':gameType;
 save('hbhist',[{d:Date.now(),m:historyType,r:result,moves:st.moves,captures:st.captures,sixes:st.sixes},...load('hbhist',[])].slice(0,500));
