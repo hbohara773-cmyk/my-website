@@ -271,6 +271,17 @@ export class Room {
       }
       return;
     }
+    if(d.a=='chat'){
+      const now=Date.now();
+      if(att.lastChat&&now-att.lastChat<1500)return;
+      const k=d.k,i=d.i;
+      if(!((k=='e'&&Number.isInteger(i)&&i>=0&&i<12)||(k=='m'&&Number.isInteger(i)&&i>=0&&i<8)))return;
+      const p=((await this.state.storage.get('players'))||[]).find(x=>x.id===id);
+      if(!p||p.out||p.seat<0||p.seat>3)return;
+      ws.serializeAttachment({...att,lastChat:now});
+      this.broadcast({a:'chat',c:['red','green','yellow','blue'][p.seat],k,i},ws);
+      return;
+    }
     if(d.a=='speaking'){
       const p=(await this.state.storage.get('players')||[]).find(x=>x.id===id);
       if(p&&!p.out)this.broadcast({a:'speaking',seat:p.seat,on:Boolean(d.on)},ws);
