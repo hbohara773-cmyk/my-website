@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v5';
+const CACHE = 'hb-ludo-v6';
 
 const FILES = [
   './',
@@ -15,6 +15,7 @@ const FILES = [
   './online.js?v=25',
   './back.js?v=25',
   './season.js?v=25',
+  './chat.js?v=25',
   './hb-ludo-app-icon-192.png',
   './hb-ludo-app-icon-512.png'
 ];
