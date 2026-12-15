@@ -1,161 +1,129 @@
-// ---------- online ----------
-let resuming=false; // true while auto-rejoining after the app was closed
-function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
-let matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
-var expAt=0; // room expiry time (client clock)
-function online(){openM('<h2>🌐 Find a match</h2><p>Search for up to 30 seconds. Four players start immediately; groups of two or three start when the timer ends. If only one player is online, the search keeps waiting for another player.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
-function findMatch(){
-if(matchWs&&matchWs.readyState<2)return;
-openM('<h2>Finding players…</h2><p id="match-status">Connecting to matchmaking…</p><button class="btn" onclick="cancelMatch()">Cancel search</button>');
-let matchPid=store('pid');if(!matchPid){matchPid=Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',matchPid)}
-const m=matchWs=new WebSocket(`wss://${location.host}/match?`+new URLSearchParams({name:myName(),pid:matchPid}));
-m.onopen=()=>{matchPulse=setInterval(()=>{if(m.readyState===1)m.send(JSON.stringify({a:'ping',t:Date.now()}))},8000)};
-matchTicker=setInterval(()=>{const s=$('#match-status');if(s&&matchDeadline){const sec=Math.max(0,Math.ceil((matchDeadline-Date.now())/1000));s.textContent=matchReason?`${matchReason} (${sec}s)`: `Players online: ${matchCount}. Starting in ${sec}s…`}},500);
-m.onmessage=e=>{
-if(m!==matchWs)return;
-let d;try{d=JSON.parse(e.data)}catch{return}
-if(d.a=='queue'){
-matchCount=d.players;matchReason=d.reason||'';matchDeadline=Date.now()+(d.remaining||0);
-}else if(d.a=='matched'){
-clearInterval(matchPulse);clearInterval(matchTicker);matchPulse=matchTicker=0;matchWs=null;m.close();closeM();begin(d.code,true);
-}else if(d.a=='error'){toast(d.message||'Matchmaking is unavailable');cancelMatch()}
-};
-m.onerror=()=>{toast('Could not connect to matchmaking');cancelMatch()};
-m.onclose=()=>{if(matchWs===m){matchWs=null;clearInterval(matchPulse);clearInterval(matchTicker);matchPulse=matchTicker=0;closeM();toast('Matchmaking connection closed')}};
-}
-function cancelMatch(){
-const m=matchWs;matchWs=null;clearInterval(matchPulse);clearInterval(matchTicker);matchPulse=matchTicker=0;
-if(m&&m.readyState===1){try{m.send(JSON.stringify({a:'cancel'}))}catch{}}
-if(m&&m.readyState<2)try{m.close()}catch{}
-closeM();
-}
-function connect(){clearTimeout(retry);if(!code)return;const old=ws;ws=null;try{old&&old.close()}catch(e){}
-const w=ws=new WebSocket(`wss://${location.host}/ws/${code}?`+new URLSearchParams({name:myName(),pid}));
-w.binaryType='arraybuffer';lastPong=Date.now();
-w.onopen=()=>networkStatus('live');
-w.onmessage=e=>{if(w!==ws)return;lastPong=Date.now();if(typeof e.data!='string')return play(e.data);try{onMsg(JSON.parse(e.data))}catch(err){console.error(err)}};
-w.onclose=()=>{if(w!==ws||!code)return;sent=false;networkStatus('reconnecting');retry=setTimeout(connect,1500)};
-w.onerror=()=>{toast('Secure room connection failed. Opening HTTPS…');setTimeout(()=>{if(location.protocol==='http:')location.replace('https://'+location.host+location.pathname+location.search+location.hash)},1200)}}
-setInterval(()=>{if(!code||!ws)return;if(ws.readyState<2&&Date.now()-lastPong>15000)return connect();send({a:'ping',t:Date.now()})},4000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&code){lastPong=Date.now()-11000;if(!ws||ws.readyState>1)connect();else send({a:'ping',t:Date.now()});audio()}});
-function onMsg(d){
-if(d.a=='welcome'||d.a=='lobby'){if(d.id){resuming=false;if(d.expiresAt&&d.serverNow)expAt=d.expiresAt-d.serverNow+Date.now();else if(d.a=='welcome')expAt=0;myId=d.id;sent=false;store('room',code);store('gtype',gameType);for(const id in muted)if(muted[id])send({a:'mute',id,on:true})}players=d.players;host=d.host;const me=players.find(p=>p.id===myId);if(me)mySeat=me.seat;if(!G){show('lobby');lobby()}else ui()}
-else if(d.a=='state'){if(d.g.winner!=null)store('room','-');if(d.serverNow)serverOffset=Date.now()-d.serverNow;if(!G){mySeat=(players.find(p=>p.id===myId)||{}).seat;G=JSON.parse(JSON.stringify(d.g));enter()}push(d)}
-else if(d.a=='waiting'){const s=$('#room-status');if(s)s.textContent=d.reason}
-else if(d.a=='speaking'){if(d.on)speakingUntil[d.seat]=Date.now()+1500;else delete speakingUntil[d.seat]}
-else if(d.a=='pong'){networkPing(Date.now()-d.t)}
-else if(d.a=='chat'){window.HBChat&&HBChat.receive(d)}
-else{
-const msgs={full:'This room is full. Please create another room and play.',notfound:'Room not found.',started:"This game has already started. You can't join this room.",expired:'This room has expired. Please create a new room.',out:'You are out of this match.'};
-const msg=msgs[d.a]||'Error';
-const silent=resuming&&d.a!='out';resuming=false;store('room','-');
-if(mode=='on')leave();
-if(!silent)openM('<h2>🎲 HB LUDO</h2><p>'+esc(msg)+'</p><button class="btn" onclick="closeM()">OK</button>');
+// ---- engine (same rules as room.js) ----
+const ORD=['1st','2nd','3rd','4th'],medal=r=>['🥇','🥈','🥉',''][r];
+const rnd=()=>1+Math.floor(Math.random()*6),cur=g=>g.seats[g.turn],abs=(s,p)=>(ST[s]+p)%52;
+const statsFor=(g,s)=>(g.stats||(g.stats=[0,1,2,3].map(()=>({moves:0,captures:0,sixes:0}))))[s];
+const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
+function next(g){if(g.winner!=null)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
+let speakingUntil={},warnKey='';
+function threatDice(g,s,p){
+if(p<0||p>50||SAFE.includes(abs(s,p)))return 0;
+const ownAt=g.seats.reduce((n,o)=>n+(o==s?g.t[o].filter(v=>v>=0&&v<=50&&abs(o,v)==abs(s,p)).length:0),0);
+if(ownAt>1)return 0;
+const target=abs(s,p),dice=new Set();
+for(const o of g.seats){
+if(o==s||g.fin.includes(o))continue;
+if(g.t[o].filter(v=>v>=0&&v<=50&&abs(o,v)==target).length>1)continue;
+for(const v of g.t[o]){
+if(v<0||v>50)continue;
+const d=(target-abs(o,v)+52)%52;
+if(d>=1&&d<=6&&v+d<=50)dice.add(d);
 }}
-function lobby(){const rc=$('#rc');if(rc)rc.textContent=code;const active=players.filter(p=>!p.out);const pl=$('#pl');if(pl)pl.innerHTML=active.map(p=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${p.id===host?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${active.length}/4</p>`;const status=$('#room-status');if(status)status.textContent='';const sb=$('#sb');if(sb)sb.style.display=host===myId?'':'none'}
-function networkStatus(status){const p=$('#ping');if(p){p.className='net-status '+status;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+ (status==='live'?'LIVE':status==='reconnecting'?'RECONNECTING':'CONNECTING')+'</span>'}const live=$('#lobby-live');if(live)live.classList.toggle('on',status==='live')}
-function networkPing(ms){const state=ms<180?'good':ms<350?'medium':'poor',p=$('#ping');if(!p)return;p.className='net-status '+state;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+(state==='poor'?'WEAK':state==='medium'?'FAIR':'LIVE')+'</span>'}
-function begin(c,matched=false){mode='on';gameType=matched?'Online':'Friends';code=c;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
-async function createRoom(){
-const button=document.querySelector('#room .big');
-if(button)button.disabled=true;
-try{
-const res=await fetch('/api/room',{method:'POST',cache:'no-store',headers:{'accept':'application/json'}});
-const text=await res.text();
-let j={};
-try{j=JSON.parse(text)}catch(e){}
-if(!res.ok||!j.code)throw new Error(j.error||('Server could not create the room ('+res.status+')'));
-begin(j.code);
-}catch(e){
-console.error('createRoom:',e);
-toast(e.message||'Could not create room. Please try again.');
-}finally{if(button)button.disabled=false}
+return dice.size}
+function pawnValue(p){
+if(p<0)return 0;
+if(p==56)return 1500;
+return 100+p*6+Math.max(0,p-38)**2*1.7}
+function seatValue(g,s){
+let score=0;const groups=new Map();
+for(const p of g.t[s]){
+if(p<0)continue;
+score+=pawnValue(p);
+if(p<=50){
+const a=abs(s,p),key=SAFE.includes(a)?'safe:'+a:'track:'+a;
+groups.set(key,(groups.get(key)||0)+1);
+score-=threatDice(g,s,p)/6*(pawnValue(p)*.75+90);
+}}
+for(const n of groups.values())if(n>1)score+=(n-1)*45;
+return score}
+function positionValue(g,s){
+return seatValue(g,s)-g.seats.reduce((n,o)=>o==s?n:n+seatValue(g,o)*.4,0)}
+function extraTurnValue(g,s,base){
+if(cur(g)!=s||g.rolled||g.winner!=null)return 0;
+let total=0;
+for(let r=1;r<=6;r++){
+const q=JSON.parse(JSON.stringify(g));q.roll=r;q.rolled=true;
+const moves=mv(q,s);let best=0;
+for(const k of moves){
+const nextState=JSON.parse(JSON.stringify(q));move(nextState,k);
+best=Math.max(best,positionValue(nextState,s)-base);
 }
-function joinRoom(){const v=$('#jc').value.trim();if(!/^HB[A-Z0-9]{4}$/.test(v))return toast('Enter a 6-character code starting with HB');begin(v)}
-// ---------- voice: 16k/8k ADPCM over the same socket ----------
-const STEP=[];for(let i=0,v=7;i<89;i++){STEP.push(Math.min(32767,Math.round(v)));v*=1.1}
-const IDX=[-1,-1,-1,-1,2,4,6,8],clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let mic=null,proc,src,hang=0,idx=0,muted={},nextAt={},hearing=0,talking=false;
-function encode(f,low){const out=new Uint8Array(5+(f.length>>1)),dv=new DataView(out.buffer);let pred=clamp(Math.round(f[0]*32767),-32768,32767);out[0]=mySeat;out[1]=low;out[2]=idx;dv.setInt16(3,pred,true);
-for(let i=0;i<(f.length&~1);i++){const st=STEP[idx];let d=f[i]*32767-pred,c=0;if(d<0){c=8;d=-d}const q=Math.min(7,Math.floor(d*4/st));c|=q;const dq=(q+.5)*st/4;pred=clamp(pred+(c&8?-dq:dq),-32768,32767)|0;idx=clamp(idx+IDX[q],0,88);out[5+(i>>1)]|=c<<(i&1?4:0)}return out}
-function play(ab){const a=audio();if(!a||ab.byteLength<6)return;const u=new Uint8Array(ab),n=u[0],rate=u[1]?8000:16000,speaker=players.find(p=>p.seat===n);if(speaker&&muted[speaker.id])return;let i=Math.min(88,u[2]),pred=new DataView(ab).getInt16(3,true);
-const f=new Float32Array((u.length-5)*2);for(let j=0;j<f.length;j++){const c=(u[5+(j>>1)]>>(j&1?4:0))&15,q=c&7,dq=(q+.5)*STEP[i]/4;pred=clamp(pred+(c&8?-dq:dq),-32768,32767)|0;i=clamp(i+IDX[q],0,88);f[j]=pred/32768}
-let energy=0;for(let j=0;j<f.length;j++)energy+=f[j]*f[j];if(Math.sqrt(energy/f.length)>.012)speakingUntil[n]=Date.now()+400;
-const b=a.createBuffer(1,f.length,rate);b.copyToChannel(f,0);const s=a.createBufferSource();s.buffer=b;s.connect(output(a));
-let t=nextAt[n]||0;if(t<a.currentTime||t>a.currentTime+1)t=a.currentTime+.22;s.start(t);nextAt[n]=t+b.duration;hearing=Date.now()+b.duration*1000+250}
-let outNode,pend=[],prev=null,chain=[];
-function output(a){if(!outNode){outNode=a.createDynamicsCompressor();outNode.threshold.value=-26;outNode.ratio.value=4;const g=a.createGain();g.gain.value=1.5;outNode.connect(g);g.connect(a.destination)}return outNode}
-async function togMic(){if(mic)return micOff();const a=audio();if(!a)return toast('Audio is not supported in this browser');
-try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}catch(e){return toast('Please allow the microphone')}
-src=a.createMediaStreamSource(mic);const hp=a.createBiquadFilter(),lp=a.createBiquadFilter(),cm=a.createDynamicsCompressor();hp.type='highpass';hp.frequency.value=100;lp.type='lowpass';lp.frequency.value=7000;cm.threshold.value=-28;cm.ratio.value=3;
-proc=a.createScriptProcessor(2048,1,1);chain=[hp,lp,cm];src.connect(hp);hp.connect(lp);lp.connect(cm);cm.connect(proc);proc.connect(a.destination);
-proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(!ws||ws.readyState!=1)return;const f=e.inputBuffer.getChannelData(0);let sum=0;for(const v of f)sum+=v*v;
-if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.03:.008)){hang=8;if(!talking){talking=true;send({a:'speaking',on:true})}}
-if(hang<=0){if(talking){talking=false;send({a:'speaking',on:false})}prev=f.slice();pend=[];return}hang--;
-if(prev){pend.push(...prev);prev=null}pend.push(...f);
-if(ws.bufferedAmount>12000){pend=[];prev=f.slice();return}
-const low=ws.bufferedAmount>1800?1:0,r=a.sampleRate/(low?8000:16000),o=new Float32Array(Math.floor(pend.length/r)&~1);
-for(let i=0;i<o.length;i++){let t=0,n=0;for(let j=Math.floor(i*r);j<Math.floor((i+1)*r);j++){t+=pend[j];n++}o[i]=t/(n||1)}
-pend.splice(0,Math.floor(o.length*r));ws.send(encode(o,low))};
-$('#mic').textContent='🎙️';$('#mic').title='Microphone on'}
-function micOff(){if(talking)send({a:'speaking',on:false});talking=false;[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];const m=$('#mic');if(m){m.textContent='🔇';m.title='Microphone off'}}
-function friends(){openM('');$('#mb').classList.add('voice-panel');renderFriends()}
-function renderFriends(){
-const list=players.filter(p=>!p.out);
-$('#mb').innerHTML='<h2>🔊 Players’ sound</h2>'+ (list.length?list.map(p=>{const self=p.id===myId,speaking=Date.now()<(speakingUntil[p.seat]||0);return`<div class="voice-row ${speaking?'speaking':''}" data-seat="${p.seat}"><span class="voice-indicator"></span><span class="voice-name">${esc(p.name)}${self?' (You)':''}<small class="voice-state">${speaking?' · Speaking':''}${p.off?' (offline)':''}</small></span>${self?'':`<button class="btn" onclick="mute('${esc(p.id)}')">${muted[p.id]?'Unmute':'Mute'}</button>`}</div>`}).join(''):'<p>No players connected.</p>')+'<button class="btn" onclick="closeM()">Done</button>';
+total+=best/6;
 }
-function updateVoicePanel(){document.querySelectorAll('.voice-row[data-seat]').forEach(row=>{const seat=Number(row.dataset.seat),speaking=Date.now()<(speakingUntil[seat]||0);row.classList.toggle('speaking',speaking);const state=row.querySelector('.voice-state');if(state){const p=players.find(x=>x.seat===seat);state.textContent=(speaking?' · Speaking':'')+(p&&p.off?' (offline)':'')}})}
-function mute(id){muted[id]=!muted[id];send({a:'mute',id,on:muted[id]});renderFriends()}
-
-// ================= Room timer, neon Share button, invite link =================
-(function(){
-const st=document.createElement('style');
-st.textContent='.neon-share{border:2px solid #00e5ff!important;color:#fff!important;background:#0d0a2a!important;box-shadow:0 0 12px #00e5ff,inset 0 0 8px #00e5ff55;text-shadow:0 0 6px #00e5ff;animation:nsp 2s ease-in-out infinite}@keyframes nsp{50%{box-shadow:0 0 22px #00e5ff,inset 0 0 12px #00e5ff88}}.room-timer{color:#f7c815;font-weight:700;text-align:center;margin:8px 0}';
-document.head.appendChild(st);
-})();
-const fmtT=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
-
-// Lobby screen: countdown + Share button (added once, updated every 0.5s)
+return total}
+function pick(g){const s=cur(g),choices=[];
+for(const k of mv(g,s)){
+const q=JSON.parse(JSON.stringify(g)),before=positionValue(q,s);
+const e=move(q,k);
+let sc=positionValue(q,s)-before;
+if(q.winner==s)sc+=100000;
+if(e.cap&&e.cap.length)for(const c of e.cap)sc+=c[0]==s?-120:180;
+if(!q.rolled&&cur(q)==s)sc+=260+extraTurnValue(q,s,positionValue(q,s))*.55;
+choices.push([k,sc]);
+}
+if(!choices.length)return;
+const best=Math.max(...choices.map(([,sc])=>sc));
+const near=choices.filter(([,sc])=>sc>=best-4);
+return near[Math.random()*near.length|0][0]}
+function move(g,k){const s=cur(g),r=g.roll,p0=g.t[s][k],cap=[],stats=statsFor(g,s);stats.moves++;const at=(o,j)=>{const q=g.t[o][j];return q>=0&&q<=50?abs(o,q):-1};let lone=null;
+if(p0>=0&&p0<=50&&!SAFE.includes(abs(s,p0))){const a=abs(s,p0),m=[0,1,2,3].filter(j=>j!=k&&at(s,j)==a);if(m.length==1&&g.seats.some(o=>o!=s&&[0,1,2,3].filter(j=>at(o,j)==a).length>=2))lone=m[0]}
+const p=g.t[s][k]=p0<0?0:p0+r;
+if(p<=50&&!SAFE.includes(abs(s,p)))for(const o of g.seats){if(o==s)continue;const js=[0,1,2,3].filter(j=>at(o,j)==abs(s,p));if(js.length==1)cap.push([o,js[0],g.t[o][js[0]]])}
+if(lone!=null)cap.push([s,lone,g.t[s][lone]]);stats.captures+=cap.filter(c=>c[0]!=s).length;cap.forEach(([o,j])=>g.t[o][j]=-1);
+const extra=r==6||p==56||cap.some(c=>c[0]!=s);
+if(g.t[s].every(q=>q==56)){g.fin.push(s);if(g.fin.length>=g.seats.length-1){g.seats.forEach(o=>g.fin.includes(o)||g.fin.push(o));g.winner=g.fin[0]}else next(g)}
+else if(extra){g.rolled=false;if(r!=6)g.sixes=0}else next(g);
+return{e:'move',s,k,r,p0,cap}}
+function roll(g){const s=cur(g),v=rnd(),ev=[{e:'roll',s,v}];if(v==6)statsFor(g,s).sixes++;g.roll=v;g.rolled=true;if(v==6)g.sixes++;const ms=mv(g,s);if(g.sixes==3||!ms.length)next(g);else if(new Set(ms.map(k=>g.t[s][k])).size==1)ev.push(move(g,ms[0]));return ev}
+// ---------- turns & animation ----------
+function push(m){Q.push(m);pump()}
+async function pump(){if(busy)return;busy=true;
+while(Q.length){const m=Q.shift(),g0=G,fast=!G||Q.length>2||document.hidden;
+try{if(!fast)for(const e of m.ev){if(G!==g0)break;
+if(e.e=='roll'){const d=dieEl(e.s);d.classList.remove('spin');void d.offsetWidth;d.classList.add('spin');die(e.v,e.s);snd('dice');await wait(650)}
+if(e.e=='move'){const{s,k}=e,from=pos(s,k);
+if(e.p0<0){snd('open');G.t[s][k]=0;glide(s,k,from,280);await wait(300)}else{G.t[s][k]=e.p0;for(let i=0;i<e.r&&G===g0;i++){const f=pos(s,k);G.t[s][k]++;glide(s,k,f,150,i&1?1:-1);FP.push([f[0],f[1],s,performance.now()]);snd('step');await wait(160)}const q=e.p0+e.r;if(q<=50&&[8,21,34,47].includes(abs(s,q))&&G===g0)snd('safe');if(q==56&&G===g0)snd('home')}
+if(e.cap.length&&G===g0){snd('kill');let long=0;e.cap.forEach(([o,j,q])=>{const pts=[];for(let z=q;z>=0;z--)pts.push(posP(o,j,z));pts.push(posP(o,j,-1));G.t[o][j]=-1;const d=Math.min(1300,45*pts.length+250);long=Math.max(long,d);AN[o+'-'+j]={pts,from:pts[0],t0:performance.now(),d}});await wait(long+40)}}
+}
+}catch(err){console.error(err)}
+const miss=m.ev.find(e=>e.e=='miss');if(miss)toast(m.g.names[miss.s]+' missed a turn ('+miss.count+'/4)');
+const out=m.ev.find(e=>e.e=='out');if(out){snd('out');toast(m.g.names[out.s]+(out.why=='time'?' is out after 4 missed turns':' left'))}
+if(G!==g0)continue;
+const ended=m.g.winner!=null&&(!G||G.winner==null);
+G=JSON.parse(JSON.stringify(m.g));G.miss=G.miss||[0,0,0,0];dlAt=G.deadline?performance.now()+Math.max(0,G.deadline-(Date.now()-serverOffset)):0;
+if(mode=='on'&&G.winner==null)closeIfFinal();
+die(G.roll,cur(G));if(ended)final()}
+busy=false;sent=false;ui()}
+const mine=()=>G&&(mode=='cpu'?hum.includes(cur(G)):cur(G)===mySeat);
+function closeIfFinal(){if($('#mb').dataset.f){delete $('#mb').dataset.f;closeM()}}
+let turnKey='';
+function ui(){if(!G)return;const s=cur(G);if(!busy&&G.winner==null&&turnKey!==G.start+':'+s){turnKey=G.start+':'+s;if(mine())snd('turn')}$('#tl').style.color=C[s];for(let i=0;i<4;i++)$('#d'+i).style.opacity=i===s?1:.45;dieEl(s).style.borderColor=C[s];$('#dice').style.opacity=mine()&&!G.rolled?1:.65;
+$('#tl').textContent=G.winner!=null?'Game over':(mode=='on'&&s===mySeat)?'Your turn ('+CN[s]+')':G.names[s]+"'s turn ("+CN[s]+')';
+for(let i=0;i<4;i++){const e=$('#p'+i),p=players.find(p=>p.seat===i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i),miss=G.miss[i]||0;
+e.style.visibility=G.seats.includes(i)?'visible':'hidden';e.classList.toggle('on',on);e.classList.toggle('speaking',Date.now()<(speakingUntil[i]||0));
+e.querySelector('.meta').innerHTML=CN[i]+(rk>=0?' '+medal(rk):'')+(mode=='on'?'<br>'+'●'.repeat(4-miss)+'○'.repeat(miss)+'<br>Chance '+(4-miss)+'/4'+(p&&p.off?' 📴':''):'')+(on&&G.deadline?'<br><span id="sec"></span>':'')}
+clearTimeout(botT);if(G.winner!=null||busy)return;
+if(mode=='cpu'&&!mine())botT=setTimeout(()=>act(G.rolled?{a:'move',k:pick(G)}:{a:'roll'}),600)}
 setInterval(()=>{
-if(!code||G||mode!='on')return;
-const sb=$('#sb');if(!sb||!sb.parentNode)return;
-if(!$('#share')){
-const t=document.createElement('p');t.id='rt';t.className='room-timer';
-const b=document.createElement('button');b.id='share';b.className='btn neon-share';b.textContent='🔗 Share invite';b.onclick=shareRoom;
-sb.parentNode.insertBefore(t,sb);sb.parentNode.insertBefore(b,sb);
+const e=$('#sec'),left=Math.max(0,Math.ceil((dlAt-performance.now())/1000));
+if(e&&G&&G.deadline)e.textContent=(G.phase=='move'?'Move':'Roll')+' · '+left+'s';
+if(G&&mode=='on'&&mine()&&G.deadline&&left==5){
+const key=G.start+':'+cur(G)+':'+G.phase+':'+G.deadline;
+if(warnKey!==key){warnKey=key;snd('timer')}
 }
-const t=$('#rt');if(t)t.textContent=expAt?'⏳ Room closes in '+fmtT(expAt-Date.now()):'';
-},500);
-
-function shareRoom(){
-const text='🎲 HB LUDO\n'+location.origin+'/?join='+code;
-if(navigator.share)navigator.share({text}).catch(()=>{});
-else if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>toast('Invite copied'));
-else toast(text);
-}
-
-// Invite link page: /?join=CODE
-async function checkInvite(){
-const c=(new URLSearchParams(location.search).get('join')||'').toUpperCase();
-if(!/^HB[A-Z0-9]{4}$/.test(c))return;
-history.replaceState(null,'',location.pathname);
-let j;try{j=await(await fetch('/api/room/'+c,{cache:'no-store'})).json()}catch(e){return toast('Could not check the room')}
-const msg={notfound:'Room not found.',expired:'This room has expired. Please create a new room.',started:"This game has already started. You can't join this room.",full:'This room is full. Please create another room and play.'}[j.state];
-if(msg)return openM('<h2>🎲 HB LUDO</h2><p>'+msg+'</p><button class="btn" onclick="closeM()">OK</button>');
-const end=j.expiresAt-j.serverNow+Date.now();
-openM('<h2>🎲 HB LUDO</h2><p><b>'+esc(j.host)+'</b> invited you to play!</p><p>Room <b>'+c+'</b> · closes in <b id="inv-t">'+fmtT(end-Date.now())+'</b></p><button class="btn neon-share" onclick="closeM();begin(\''+c+'\')">Join game</button>');
-const iv=setInterval(()=>{const e=$('#inv-t');if(!e)return clearInterval(iv);e.textContent=fmtT(end-Date.now())},500);
-}
-
-// App was closed during a room/game: rejoin it automatically
-function hbResume(){
-const c=store('room')||'';
-if(!/^HB[A-Z0-9]{4}$/.test(c))return false;
-const join=(new URLSearchParams(location.search).get('join')||'').toUpperCase();
-if(join&&join!==c)return false; // a different invite takes priority
-if(join)history.replaceState(null,'',location.pathname);
-resuming=true;
-begin(c,store('gtype')==='Online');
-return true;
-}
-addEventListener('load',()=>{if(!hbResume())checkInvite()});
+for(let i=0;i<4;i++)$('#p'+i).classList.toggle('speaking',Date.now()<(speakingUntil[i]||0));
+if($('#modal').classList.contains('on')&&$('#mb').classList.contains('voice-panel'))updateVoicePanel();
+},250);
+function act(o){if(!G||busy||sent||G.winner!=null)return;
+if(mode=='on'){if(ws&&ws.readyState==1){sent=true;setTimeout(()=>sent=false,2500);send({...o,seq:G.seq})}return}
+const g=JSON.parse(JSON.stringify(G)),ev=o.a=='roll'?(g.rolled?[]:roll(g)):[move(g,o.k)];if(!ev.length)return;g.seq++;push({g,ev})}
+function tapDice(p){if(!G||(p!==undefined&&p!==cur(G)))return;if(mine()&&!G.rolled)act({a:'roll'})}
+cv.onclick=e=>{if(!mine()||!G.rolled||busy)return;const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*15,py=(e.clientY-b.top)/b.height*15,ms=mv(G,cur(G));
+const near=ms.map(k=>{const[a,c]=pos(cur(G),k);return[Math.hypot(a-px,c-py),k]}).sort((a,b)=>a[0]-b[0])[0];if(near&&near[0]<1)act({a:'move',k:near[1]})};
+function enter(){show('game');if(window.HBChat){HBChat.init({send:p=>send({a:'chat',...p}),myColor:()=>CN[mySeat]?CN[mySeat].toLowerCase():'red',anchors:{red:'#p0',green:'#p1',yellow:'#p2',blue:'#p3'}});HBChat.setVisible(mode=='on')}$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';
+try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
+function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the game?</h2><button class="btn" onclick="leave()">Leave</button><button class="btn" onclick="closeM()">Stay</button>')}
+function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home');window.HBChat&&HBChat.setVisible(false)}
+function again(){send({a:'start'})}
+function final(){snd('win');const me=mode=='cpu'?hum[0]:mySeat,position=G.fin.indexOf(me),place=position<0?'Out':['1st','2nd','3rd','4th'][position],st=(G.stats||[])[me]||{moves:0,captures:0,sixes:0},result=position===0?'Won':position<0?'Out':'Rank '+(position+1),historyType=mode=='cpu'?'Offline':gameType;
+save('hbhist',[{d:Date.now(),m:historyType,r:result,moves:st.moves,captures:st.captures,sixes:st.sixes},...load('hbhist',[])].slice(0,500));
+openM(`<h1>🏆</h1><p style="color:${C[me]};font-size:21px;font-weight:700">${place} · ${esc(G.names[me])}</p><p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p><div class="result-stats"><b>Your game stats</b><span>Pieces captured: ${st.captures}</span><span>Moves made: ${st.moves}</span><span>Sixes rolled: ${st.sixes}</span></div>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
