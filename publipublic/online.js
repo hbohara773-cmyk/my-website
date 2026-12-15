@@ -44,6 +44,7 @@ else if(d.a=='state'){if(d.g.winner!=null)store('room','-');if(d.serverNow)serve
 else if(d.a=='waiting'){const s=$('#room-status');if(s)s.textContent=d.reason}
 else if(d.a=='speaking'){if(d.on)speakingUntil[d.seat]=Date.now()+1500;else delete speakingUntil[d.seat]}
 else if(d.a=='pong'){networkPing(Date.now()-d.t)}
+else if(d.a=='chat'){window.HBChat&&HBChat.receive(d)}
 else{
 const msgs={full:'This room is full. Please create another room and play.',notfound:'Room not found.',started:"This game has already started. You can't join this room.",expired:'This room has expired. Please create a new room.',out:'You are out of this match.'};
 const msg=msgs[d.a]||'Error';
