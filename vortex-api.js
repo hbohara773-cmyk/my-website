@@ -94,6 +94,35 @@ export async function voidGame(env, G) {
   return true;
 }
 
+// ---------- profile sync (name, own photo, offline/online game history) per Google account ----------
+// Works even if the wallet tables are missing. The table below is created automatically.
+async function profileApi(request, env, token) {
+  const id = await verifyToken(token);
+  if (!id) return J({ error: 'Please log in again' }, 401);
+  const db = env.DB;
+  await db.prepare('CREATE TABLE IF NOT EXISTS vx_profiles(sub TEXT PRIMARY KEY, name TEXT, photo TEXT, hist TEXT, updated INTEGER)').run();
+  const row = await db.prepare('SELECT name,photo,hist FROM vx_profiles WHERE sub=?').bind(id.sub).first();
+  let old = [];
+  try { old = JSON.parse((row && row.hist) || '[]'); } catch { old = []; }
+  if (request.method !== 'POST') {
+    return J({ profile: row ? { name: row.name || '', photo: row.photo || '', hist: old } : null });
+  }
+  const b = await request.json().catch(() => ({}));
+  const name = b.name ? cleanName(b.name) : ((row && row.name) || '');
+  const photo = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.photo || '') && b.photo.length <= 60000 ? b.photo : ((row && row.photo) || '');
+  const seen = new Set(), all = [];
+  for (const g of [...old, ...(Array.isArray(b.hist) ? b.hist : [])]) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) continue;
+    const k = JSON.stringify(g);
+    if (k.length > 400 || seen.has(k)) continue;
+    seen.add(k); all.push(g);
+  }
+  all.sort((x, y) => (+x.d || 0) - (+y.d || 0));
+  await db.prepare('INSERT INTO vx_profiles(sub,name,photo,hist,updated) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(sub) DO UPDATE SET name=?2,photo=?3,hist=?4,updated=?5')
+    .bind(id.sub, name, photo, JSON.stringify(all.slice(-300)), Date.now()).run();
+  return J({ ok: true });
+}
+
 // ---------- router ----------
 export async function handleVortex(request, env, url) {
   const p = url.pathname.slice(7); // strip "/vortex"
@@ -116,8 +145,11 @@ export async function handleVortex(request, env, url) {
   if (p.startsWith('/admin/')) return admin(request, env, p.slice(6));
   if (!p.startsWith('/api/')) return J({ error: 'Not found' }, 404);
 
+  const bearer = (request.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  if (p === '/api/profile') return profileApi(request, env, bearer);
+
   const db = env.DB, POST = request.method === 'POST';
-  const u = await getUser(env, (request.headers.get('Authorization') || '').replace(/^Bearer /, ''));
+  const u = await getUser(env, bearer);
   if (!u) return J({ error: 'Please log in again' }, 401);
   const b = POST ? await request.json().catch(() => ({})) : {};
   const clean = (s, n) => String(s || '').replace(/[<>"'`\\]/g, '').trim().slice(0, n);
