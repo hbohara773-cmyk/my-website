@@ -156,7 +156,7 @@ function need() {
 // ---------- screens ----------
 const vx = window.vx = {};
 vx.open = async function () {
-  authReady(); show('vx');
+  V.view = 'hub'; authReady(); show('vx');
   if (!me) Q('#vx').innerHTML = '<div class="vxspin"></div>';
   V.err = '';
   try { me = await api('/me'); } catch (e) { me = null; V.err = fbUserNow() ? (e.message || 'Request failed') : ''; }
@@ -176,6 +176,7 @@ vx.login = () => { closeM(); typeof google === 'function' ? google() : toast('Go
 
 vx.get = function () {
   if (!need()) return;
+  V.view = 'sub';
   Q('#vx').innerHTML = hdr('Get Coin', 'vx.open()') + `<div class="card"><small>1 coin = Rs 1. Choose a pack, then send the order on WhatsApp.</small></div><div class="vxg2">${PACKS.map(c => `<button class="vxe" onclick="vx.buy(${c})">🪙 ${c}<small>Rs ${c}</small></button>`).join('')}</div>`;
 };
 // Pack tap only shows a confirm box. The order is created ONLY when the WhatsApp button is tapped.
@@ -195,6 +196,7 @@ vx.order = async function (c) {
 
 vx.wd = function () {
   if (!need()) return;
+  V.view = 'sub';
   V.wm = 'wallet';
   Q('#vx').innerHTML = hdr('Withdraw', 'vx.open()') + `<div class="card" style="text-align:left"><small>Balance: 🪙 ${E(me.balance)} · Minimum 100 coins · 1 coin = Rs 1</small><input id="wc" type="number" inputmode="numeric" placeholder="Coins to withdraw" oninput="vx.wsum()"><div class="row"><button id="wm1" class="btn" style="flex:1" onclick="vx.wmode('wallet')">Wallet</button><button id="wm2" class="btn" style="flex:1" onclick="vx.wmode('bank')">Banking</button></div><div id="wf" style="display:flex;flex-direction:column;gap:10px"></div><div id="wsum"></div><button class="btn" onclick="vx.wsend()">Request withdrawal</button></div>`;
   vx.wmode('wallet');
@@ -223,6 +225,7 @@ vx.wsend = async function () {
 
 vx.hist = async function () {
   if (!need()) return;
+  V.view = 'sub';
   Q('#vx').innerHTML = hdr('History', 'vx.open()') + '<div class="vxspin"></div>';
   try {
     const h = await api('/history'); V.hist = h;
@@ -253,10 +256,12 @@ function showVerify(r, hash) {
 // ---------- play: choose entry, find a match ----------
 vx.play = function () {
   if (!need()) return;
+  V.view = 'sub';
   Q('#vx').innerHTML = hdr('Play Game', 'vx.open()') + `<div class="card"><small>Balance: 🪙 ${E(me.balance)} · 1v1 · winner gets 90% of the pot</small></div><div class="vxg2">${ENTRIES.map(c => `<button class="vxe" ${me.balance < c ? 'disabled' : ''} onclick="vx.search(${c})">🪙 ${c}<small>Win ${Math.floor(c * 18 / 10)}</small></button>`).join('')}</div>${me.balance < 10 ? '<div class="card"><small>You need coins to play.</small><button class="btn" onclick="vx.get()">Get Coin</button></div>' : ''}`;
 };
 vx.search = async function (entry) {
   const t = await token(); if (!t) return;
+  V.view = 'sub';
   Q('#vx').innerHTML = hdr('Finding opponent', 'vx.cancel()') + `<div class="card"><div class="vxspin"></div><b>Searching… Entry 🪙 ${entry}</b><small>Your entry is held safely and refunded if no opponent is found.</small><button class="btn" onclick="vx.cancel()">Cancel</button></div>`;
   const ws = new WebSocket(wsUrl('/vortex/ws/queue/' + entry)); V.q = ws;
   ws.onopen = () => ws.send(JSON.stringify({ a: 'auth', token: t }));
@@ -515,7 +520,7 @@ vx.done = function () {
 vx.leave = function () {
   openM('<h2>Leave game?</h2><p>If you leave now you lose your entry coins.</p><button class="btn" onclick="closeM()">Stay</button><button class="btn" onclick="closeM();vx.doLeave()">Leave</button>');
 };
-vx.doLeave = () => vsend({ a: 'leave' });
+vx.doLeave = () => { if (V.ws && V.ws.readyState === 1) vsend({ a: 'leave' }); else vx.done(); };
 
 // ---------- quick messages (silent popup; soft sound only when a message is sent/received) ----------
 vx.qm = function () {
@@ -533,4 +538,25 @@ function bubble(seat, text, incoming) {
   const b = document.createElement('div'); b.className = 'vxbub'; b.textContent = text; pod.appendChild(b);
   setTimeout(() => b.remove(), 2400); sfx(incoming ? 'chatin' : 'chatout');
 }
+
+// ---------- Android back button (same behaviour as the old game) ----------
+const prevPop = window.onpopstate;
+window.onpopstate = function (e) {
+  if (e.state) return prevPop ? prevPop.call(this, e) : undefined;
+  const sc = (Q('.scr.on') || {}).id, open = Q('#modal').classList.contains('on');
+  if (sc === 'vxg') {
+    if (Q('#vxqp')) vx.qc();
+    else if (V.ended) vx.done();
+    else if (open) closeM();
+    else vx.leave();
+    history.go(1); return;
+  }
+  if (sc === 'vx' && !open) {
+    if (V.q) vx.cancel();
+    else if (V.view !== 'hub') vx.open();
+    else show('home');
+    history.go(1); return;
+  }
+  return prevPop ? prevPop.call(this, e) : undefined;
+};
 })();
