@@ -5,21 +5,24 @@
   "assets": {
     "directory": "./publipublic",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/api/*", "/ws/*", "/match"]
+    "run_worker_first": ["/", "/api/*", "/ws/*", "/match", "/vortex/*"]
   },
   "durable_objects": {
     "bindings": [
-      {
-        "name": "ROOM",
-        "class_name": "Room"
-      }
+      { "name": "ROOM", "class_name": "Room" },
+      { "name": "VORTEX", "class_name": "VortexRoom" }
     ]
   },
-  "migrations": [
+  "d1_databases": [
     {
-      "tag": "v1",
-      "new_sqlite_classes": ["Room"]
+      "binding": "DB",
+      "database_name": "hb-ludo-db",
+      "database_id": "0ca4e6ed-f4d8-4126-b6de-da98c5d042ca"
     }
+  ],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["VortexRoom"] }
   ],
   "previews": {}
 }
