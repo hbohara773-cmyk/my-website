@@ -28,7 +28,7 @@ button.s{background:#2a2358}button.ok{background:var(--ok);color:#04230f}button.
 </div><div id="msg"></div>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let K=sessionStorage.getItem('vxk')||'';
+let K=sessionStorage.getItem('vxk')||'',prevPending=null;
 function say(t){const m=$('#msg');m.textContent=t;m.classList.add('on');setTimeout(()=>m.classList.remove('on'),2200)}
 async function call(path,body){
   const r=await fetch('/vortex/admin'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+K,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -40,6 +40,12 @@ async function start(){$('#login').classList.add('hide');$('#app').classList.rem
 async function load(){
   try{
     const s=await call('/summary');
+    const pend=s.pendingOrders+s.pendingWithdrawals;
+    if(prevPending!==null&&pend>prevPending){say('New request received');try{navigator.vibrate&&navigator.vibrate(300)}catch(e){}}
+    prevPending=pend;
+    document.title=(pend?'('+pend+') ':'')+'Vortex Admin';
+    $('.tabs [data-t=orders]').textContent='Orders'+(s.pendingOrders?' ('+s.pendingOrders+')':'');
+    $('.tabs [data-t=wd]').textContent='Withdrawals'+(s.pendingWithdrawals?' ('+s.pendingWithdrawals+')':'');
     $('#sum').innerHTML=[['Pending orders',s.pendingOrders],['Pending withdrawals',s.pendingWithdrawals],['Users',s.users],['Coins held by users',s.holding],['Games played',s.games],['Platform earnings',s.platformFees],['Live games',s.liveGames]].map(x=>`<div class="card" style="margin:0"><div class="n">${x[1]}</div><div class="m">${x[0]}</div></div>`).join('');
     const o=await call('/orders');
     $('#t-orders').innerHTML='<h2>Coin orders</h2>'+(o.rows.map(r=>`<div class="row"><div><b>#${r.id}</b> UID <b>${esc(r.uid)}</b><br>🪙 ${r.coins} · Rs ${r.coins}<br><span class="m">${T(r.created)}</span></div><div>${r.status=='pending'?`<button class="ok" onclick="ord(${r.id},'confirm')">Confirm paid</button> <button class="bad" onclick="ord(${r.id},'reject')">Reject</button>`:`<span class="tag">${esc(r.status)}</span>`}</div></div>`).join('')||'<p class="m">No orders</p>');
@@ -58,5 +64,6 @@ async function findUser(){
   $('#fr').innerHTML=`<p><b>${esc(r.user.name)}</b> · UID ${esc(r.user.uid)}<br>${esc(r.user.email||'')}<br>Balance: <b>${r.user.balance}</b></p>`+r.ledger.map(l=>`<div class="row"><span>${esc(l.type)} <span class="m">${esc(l.note||'')} · ${T(l.created)}</span></span><b style="color:${l.amount>0?'var(--ok)':'var(--bad)'}">${l.amount>0?'+':''}${l.amount}</b></div>`).join('')}catch(e){say(e.message)}}
 document.querySelectorAll('.tabs [data-t]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs [data-t]').forEach(x=>x.classList.toggle('on',x==b));['orders','wd','add','user'].forEach(t=>$('#t-'+t).classList.toggle('hide',t!=b.dataset.t));if(b.dataset.t=='orders'||b.dataset.t=='wd')load()});
 $('#key').addEventListener('keydown',e=>{if(e.key=='Enter')signin()});
+setInterval(()=>{if(!$('#app').classList.contains('hide')&&!document.hidden)load()},20000);
 if(K)call('/summary').then(start).catch(()=>sessionStorage.removeItem('vxk'));
 </script></body></html>
