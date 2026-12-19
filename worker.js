@@ -34,7 +34,7 @@ export default {
       try { return await handleVortex(request, env, url); }
       catch (err) {
         console.error('Vortex error', err);
-        return new Response(JSON.stringify({ error: 'Vortex Zone is unavailable' }), {
+        return new Response(JSON.stringify({ error: 'Vortex Zone is unavailable: ' + (err && err.message ? err.message : String(err)) }), {
           status: 500, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
         });
       }
