@@ -1,15 +1,18 @@
-// Vortex Zone — client. Separate from the HB Ludo game code.
+// Vortex Zone — client. Board, pieces and movement are the HB Ludo originals; dice faces/sounds are Vortex's own.
 (function () {
 'use strict';
 const WA = '9779868506386', PACKS = [100, 200, 300, 500, 1000], ENTRIES = [10, 20, 30, 40, 50, 100, 200, 300, 500, 1000];
 const Q = s => document.querySelector(s), E = s => esc(String(s == null ? '' : s));
-const COL = ['#ef3b3b', '#2fb84a', '#f7c815', '#2b86e8'], DK = ['#8e1414', '#0f6a22', '#a07a00', '#0d4a99'];
-const TR = "1,6 2,6 3,6 4,6 5,6 6,5 6,4 6,3 6,2 6,1 6,0 7,0 8,0 8,1 8,2 8,3 8,4 8,5 9,6 10,6 11,6 12,6 13,6 14,6 14,7 14,8 13,8 12,8 11,8 10,8 9,8 8,9 8,10 8,11 8,12 8,13 8,14 7,14 6,14 6,13 6,12 6,11 6,10 6,9 5,8 4,8 3,8 2,8 1,8 0,8 0,7 0,6".split(' ').map(p => p.split(',').map(Number));
-const ST = [0, 13, 26, 39], BO = [[0, 0], [9, 0], [9, 9], [0, 9]];
+// ---------- HB Ludo board data (same as the original game) ----------
+const C = ['#ef3b3b', '#2fb84a', '#f7c815', '#2b86e8'], D = ['#8e1414', '#0f6a22', '#a07a00', '#0d4a99'], CN = ['Red', 'Green', 'Yellow', 'Blue'];
+const T = "1,6 2,6 3,6 4,6 5,6 6,5 6,4 6,3 6,2 6,1 6,0 7,0 8,0 8,1 8,2 8,3 8,4 8,5 9,6 10,6 11,6 12,6 13,6 14,6 14,7 14,8 13,8 12,8 11,8 10,8 9,8 8,9 8,10 8,11 8,12 8,13 8,14 7,14 6,14 6,13 6,12 6,11 6,10 6,9 5,8 4,8 3,8 2,8 1,8 0,8 0,7 0,6".split(' ').map(p => p.split(',').map(Number));
+const ST = [0, 13, 26, 39], BO = [[0, 0], [9, 0], [9, 9], [0, 9]], HC = (s, k) => [[1 + k, 7], [7, 1 + k], [13 - k, 7], [7, 13 - k]][s];
 const F = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const abs = (s, p) => (ST[s] + p) % 52, cur = g => g.seats[g.turn];
+const mv = (g, s) => [0, 1, 2, 3].filter(k => { const p = g.t[s][k]; return p < 0 ? g.roll == 6 : p + g.roll <= 56; });
 const EMO = ['😀', '😂', '😎', '😡', '😭', '👍', '🔥', '🎉'], MSG = ['Hello!', 'Good luck!', 'Nice move!', 'Well played!', 'Hurry up!', 'Oops!', 'Thanks!', 'Good game!'];
 const TURN = 15000;
-let me = null, authP = null, V = { off: 0, busy: false, err: '' };
+let me = null, authP = null, V = { off: 0, busy: false, err: '', mov: [], t: [[-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1]], names: [], players: [] };
 
 // ---------- styles + home button ----------
 const css = document.createElement('style');
@@ -31,21 +34,21 @@ css.textContent = `
 .vxrow small{color:#aaa}.vxlist{width:100%;text-align:left}
 .vxspin{width:54px;height:54px;border-radius:50%;border:5px solid #ffffff22;border-top-color:#8b5cff;animation:vxr 1s linear infinite;margin:10px auto}
 @keyframes vxr{to{transform:rotate(360deg)}}
-#vxg{gap:10px}
+#vxg{gap:10px;background:radial-gradient(circle at 0 20%,rgba(255,0,170,.25),transparent 40%),radial-gradient(circle at 100% 80%,rgba(0,229,255,.25),transparent 40%),repeating-linear-gradient(0deg,rgba(0,229,255,.07) 0 1px,transparent 1px 34px),repeating-linear-gradient(90deg,rgba(255,0,170,.07) 0 1px,transparent 1px 34px),#080316}
+#vxg::before{content:"";position:absolute;inset:6px;border:2px solid #0ef;border-radius:22px;box-shadow:0 0 14px #0ef,inset 0 0 22px rgba(255,0,170,.45);pointer-events:none}
+#vxg>.row,#vxg>.vxpods,#vxg>#vxcv,#vxg>#vxinfo,#vxg>.vxq{position:relative}
 .vxpods{width:380px;display:flex;justify-content:space-between;flex:none}
 .vxpod{position:relative;display:flex;align-items:center;gap:8px;width:186px;height:72px;padding:4px 8px 4px 4px;border-radius:20px;border:2px solid var(--n);background:rgba(8,3,24,.85);transition:box-shadow .3s}
 .vxpod.r{flex-direction:row-reverse;text-align:right}.vxpod.on{box-shadow:0 0 18px var(--n),inset 0 0 18px var(--n)}
 .vxpod .meta{flex:1;font-size:13px;line-height:1.3;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vxpod .meta small{display:block;font-size:10px;color:#ccd}
-.vxpod .av{width:30px;height:30px;font-size:15px}
+.vxpod .nm{display:flex;align-items:center;gap:5px;min-width:0}.vxpod.r .nm{flex-direction:row-reverse}
+.vxpod .nm span{overflow:hidden;text-overflow:ellipsis}
+.vxpod .av{width:26px;height:26px;font-size:13px;flex:none}
 .vxtm{position:absolute;left:12px;right:12px;bottom:2px;height:3px;border-radius:3px;background:var(--n);transform-origin:left;transform:scaleX(0)}
-.vxd{width:54px;height:54px;flex:none;border-radius:14px;border:4px solid var(--n);display:grid;grid-template-columns:repeat(3,1fr);padding:5px;gap:2px;background:linear-gradient(145deg,#fff,#d9dcef);box-shadow:0 0 14px var(--n)}
-.vxd i{border-radius:50%}.vxd i.p{background:#111}
-.vxd.me{animation:vxp 1s ease-in-out infinite;cursor:pointer}
-@keyframes vxp{50%{transform:scale(1.12);box-shadow:0 0 28px var(--n)}}
-.vxd.t{animation:vxt .65s cubic-bezier(.3,.7,.4,1)}
-@keyframes vxt{0%{transform:translateY(0) rotate(0) scale(1)}30%{transform:translateY(-18px) rotate(220deg) scale(1.18)}60%{transform:translateY(0) rotate(430deg) scale(.94)}80%{transform:translateY(-6px) rotate(540deg) scale(1.05)}100%{transform:translateY(0) rotate(720deg) scale(1)}}
-#vxcv{width:380px;height:380px;flex:none;border-radius:16px;box-shadow:0 0 0 3px #fff3,0 0 0 6px #8b5cff,0 0 26px #8b5cff,0 0 55px rgba(0,229,255,.4)}
+.die.me{animation:vxp 1s ease-in-out infinite;cursor:pointer}
+@keyframes vxp{50%{transform:scale(1.12);box-shadow:0 0 28px currentColor}}
+#vxcv{width:380px;height:380px;flex:none;border-radius:16px;box-shadow:0 0 0 3px #fff3,0 0 0 6px #0ef,0 0 26px #0ef,0 0 55px rgba(255,0,170,.65)}
 #vxinfo{font-size:15px;font-weight:700;text-align:center;min-height:22px}
 .vxq{border:2px solid #8b5cff;background:#150a3a;color:#fff;border-radius:16px;padding:10px 22px;font-size:16px;font-weight:700;box-shadow:0 0 12px rgba(139,92,255,.5)}
 #vxqo{position:absolute;inset:0;z-index:5}
@@ -64,6 +67,53 @@ hb.onclick = () => vx.open();
 hb.innerHTML = '<span class="vxi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3a9 9 0 0 1 8.5 6M12 21a9 9 0 0 1-8.5-6M3.5 9A9 9 0 0 1 9 3.5M20.5 15A9 9 0 0 1 15 20.5"/></svg></span><span class="vxt"><b>VORTEX</b><small>ZONE</small></span><em class="vxon">ONLINE</em>';
 home.insertBefore(hb, home.querySelector('.tour'));
 for (const id of ['vx', 'vxg']) { const d = document.createElement('div'); d.id = id; d.className = 'scr'; app.appendChild(d); }
+
+// ---------- Vortex sound engine (own sounds, soft so they never get in the way of play) ----------
+let ac = null, mst = null, nb = null;
+function actx() {
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const cp = ac.createDynamicsCompressor(); mst = ac.createGain(); mst.gain.value = .5; mst.connect(cp); cp.connect(ac.destination);
+      const n = ac.sampleRate >> 1; nb = ac.createBuffer(1, n, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state !== 'running') ac.resume();
+  } catch {}
+  return ac;
+}
+document.addEventListener('pointerdown', actx, true);
+function tone(f0, f1, t0, dur, type, vol) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t0);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .012); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  o.connect(g); g.connect(mst); o.start(t0); o.stop(t0 + dur + .03);
+}
+function hiss(t0, dur, vol, f0, f1, q, type) {
+  const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; fl.type = type || 'bandpass'; fl.Q.value = q || 1;
+  fl.frequency.setValueAtTime(f0, t0); if (f1 !== f0) fl.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+  g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  s.connect(fl); fl.connect(g); g.connect(mst); s.start(t0, Math.random() * .3, dur + .02);
+}
+const S = {
+  // dice: wooden rattle, then a soft landing knock
+  dice: t => { for (let j = 0; j < 9; j++) { const tt = t + j * .052 + j * j * .002; hiss(tt, .035, .1, 1800 + Math.random() * 1800, 1200, 3); if (j % 2 == 0) tone(210 + Math.random() * 60, 120, tt, .04, 'triangle', .05); } tone(190, 80, t + .56, .12, 'sine', .14); hiss(t + .56, .06, .08, 900, 500, 2); },
+  // token leaves the base: rising pop + sparkle
+  open: t => { tone(300, 620, t, .14, 'sine', .12); tone(900, 1400, t + .07, .12, 'sine', .06); hiss(t, .05, .05, 2500, 2500, 2); },
+  // each step: soft wooden tick
+  step: (t, i) => { const p = 520 + (i || 0) * 18; tone(p, p * .8, t, .05, 'triangle', .07); hiss(t, .02, .04, 2200, 2200, 2); },
+  // star / safe square: little twinkle
+  safe: t => { [1319, 1568, 2093].forEach((f, j) => tone(f, f, t + j * .085, .2, 'sine', .07)); tone(2093, 2093, t + .32, .22, 'sine', .035); },
+  // capture: clear whoosh + falling sweep + thump
+  kill: t => { hiss(t, .4, .12, 3500, 300, 1.2); tone(480, 70, t, .38, 'sawtooth', .08); tone(110, 50, t, .18, 'sine', .16); },
+  // token reaches home: short fanfare
+  home: t => { [523, 659, 784, 1047].forEach((f, j) => tone(f, f, t + j * .09, .16, 'triangle', .08)); [1047, 1319, 1568].forEach(f => tone(f, f, t + .4, .5, 'sine', .06)); hiss(t + .4, .3, .03, 6000, 6000, 3); },
+  turn: t => { tone(988, 1319, t, .14, 'sine', .06); tone(1319, 1319, t + .1, .16, 'sine', .05); },
+  win: t => { [523, 659, 784, 1047, 1319].forEach((f, j) => tone(f, f, t + j * .1, .22, 'triangle', .08)); tone(1047, 1047, t + .55, .6, 'sine', .07); },
+  lose: t => { [392, 330, 262].forEach((f, j) => tone(f, f * .97, t + j * .16, .25, 'sine', .07)); },
+  chatin: t => tone(520, 700, t, .15, 'sine', .05),
+  chatout: t => tone(660, 880, t, .15, 'sine', .05),
+};
+function sfx(n, i) { if (!actx()) return; try { S[n] && S[n](ac.currentTime, i); } catch {} }
 
 // ---------- auth + api ----------
 const fbUserNow = () => (window.firebase && firebase.apps && firebase.apps.length) ? firebase.auth().currentUser : null;
@@ -221,120 +271,177 @@ vx.search = async function (entry) {
 vx.cancel = function () { const ws = V.q; V.q = null; if (ws) { try { ws.send('{"a":"cancel"}'); setTimeout(() => ws.close(), 300); } catch {} } setTimeout(vx.open, 350); };
 vx.resume = () => startGame(me.active);
 
-// ---------- board ----------
-const hc = (s, i) => [[1 + i, 7], [7, 1 + i], [13 - i, 7], [7, 13 - i]][s];
-function xy(s, k, p) {
-  if (p < 0) { const o = BO[s]; return [o[0] + 2 + (k % 2) * 2, o[1] + 2 + (k >> 1) * 2]; }
-  if (p <= 50) { const c = TR[(ST[s] + p) % 52]; return [c[0] + .5, c[1] + .5]; }
-  if (p <= 55) { const c = hc(s, p - 51); return [c[0] + .5, c[1] + .5]; }
-  const d = [[-.7, 0], [0, -.7], [.7, 0], [0, .7]][s];
-  return [7.5 + d[0] + (d[1] ? (k - 1.5) * .22 : 0), 7.5 + d[1] + (d[0] ? (k - 1.5) * .22 : 0)];
+// ---------- board (HB Ludo original) ----------
+const AN = {}, FP = [], base = document.createElement('canvas');
+function posP(s, k, p) {
+  if (p < 0) { const b = BO[s]; return [b[0] + [1.9, 4.1][k % 2], b[1] + [1.7, 3.7][k >> 1]]; }
+  if (p <= 50) { const c = T[abs(s, p)]; return [c[0] + .5, c[1] + .5]; }
+  if (p < 56) { const c = HC(s, p - 51); return [c[0] + .5, c[1] + .5]; }
+  return [[6.6, 7.5], [7.5, 6.6], [8.4, 7.5], [7.5, 8.4]][s];
 }
-function pos(s, k, p) {
-  const i = Math.floor(p), f = p - i;
-  if (f < .001 || i >= 56) return xy(s, k, i >= 56 ? 56 : Math.round(p));
-  const a = xy(s, k, i), b = xy(s, k, i + 1);
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+const pos = (s, k) => posP(s, k, V.t[s][k]);
+function stackSlot(n, j) {
+  if (n < 2) return [0, 0, 1];
+  const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols), gap = .84 / cols;
+  const scale = n < 5 ? .48 : n < 10 ? .34 : .26, gapY = .84 / rows;
+  return [(j % cols - (cols - 1) / 2) * gap, (Math.floor(j / cols) - (rows - 1) / 2) * gapY, scale];
 }
-function rr(x, a, b, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(a, b, w, h, r) : x.rect(a, b, w, h); }
-function star(x, cx, cy, r) { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .45 : r; x[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * q, cy + Math.sin(a) * q); } x.closePath(); x.fillStyle = '#e0a50c'; x.fill(); }
-function mkBoard() {
-  const c = document.createElement('canvas'); c.width = c.height = 900;
-  const x = c.getContext('2d'), u = 60;
-  x.fillStyle = '#f6f5fd'; x.fillRect(0, 0, 900, 900);
-  const isCell = (q, r) => !(((q < 6 || q > 8) && (r < 6 || r > 8)) || (q >= 6 && q <= 8 && r >= 6 && r <= 8));
-  for (let r = 0; r < 15; r++) for (let q = 0; q < 15; q++) if (isCell(q, r)) { x.fillStyle = '#fff'; x.fillRect(q * u, r * u, u, u); }
-  for (let s = 0; s < 4; s++) {
-    x.fillStyle = COL[s]; const st = TR[ST[s]]; x.fillRect(st[0] * u, st[1] * u, u, u);
-    for (let i = 0; i < 5; i++) { const [q, r] = hc(s, i); x.fillRect(q * u, r * u, u, u); }
-  }
-  x.strokeStyle = '#b9b6da'; x.lineWidth = 2;
-  for (let r = 0; r < 15; r++) for (let q = 0; q < 15; q++) if (isCell(q, r)) x.strokeRect(q * u, r * u, u, u);
-  [8, 21, 34, 47].forEach(i => star(x, (TR[i][0] + .5) * u, (TR[i][1] + .5) * u, 17));
-  for (let s = 0; s < 4; s++) {
-    const ox = BO[s][0] * u, oy = BO[s][1] * u, g = x.createLinearGradient(ox, oy, ox + 6 * u, oy + 6 * u);
-    g.addColorStop(0, COL[s]); g.addColorStop(1, DK[s]); x.fillStyle = g; x.fillRect(ox, oy, 6 * u, 6 * u);
-    x.fillStyle = '#eceef8'; rr(x, ox + u, oy + u, 4 * u, 4 * u, 22); x.fill();
+function glide(s, k, from, d, dir = 1) { AN[s + '-' + k] = { dir, from, t0: performance.now(), d }; }
+function box(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.fill(); }
+function shade(x, a, b, w, h, i) { const g = x.createLinearGradient(a, b, a + w, b + h); g.addColorStop(0, C[i]); g.addColorStop(1, D[i]); return g; }
+function board(W) {
+  base.width = base.height = W; const x = base.getContext('2d'), s = W / 15;
+  x.fillStyle = '#fbfaff'; x.fillRect(0, 0, W, W); x.lineWidth = Math.max(1, s * .04); x.strokeStyle = '#9d97c4';
+  for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) if ((c > 5 && c < 9) != (r > 5 && r < 9)) x.strokeRect(c * s, r * s, s, s);
+  for (let i = 0; i < 4; i++) {
+    [T[ST[i]], ...[0, 1, 2, 3, 4].map(k => HC(i, k))].forEach(([c, r]) => { x.fillStyle = shade(x, c * s, r * s, s, s, i); x.fillRect(c * s + 1, r * s + 1, s - 2, s - 2); });
+    const [bx, by] = BO[i]; x.fillStyle = shade(x, bx * s, by * s, 6 * s, 6 * s, i); x.fillRect(bx * s, by * s, 6 * s, 6 * s);
+    x.fillStyle = 'rgba(255,255,255,.18)'; box(x, (bx + .2) * s, (by + .2) * s, 5.6 * s, 2 * s, s * .5);
+    x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = s * .5; x.fillStyle = '#fff'; box(x, (bx + .7) * s, (by + .55) * s, 4.6 * s, 4.6 * s, s * .8); x.shadowBlur = 0;
     for (let k = 0; k < 4; k++) {
-      const cx = ox + (2 + (k % 2) * 2) * u, cy = oy + (2 + (k >> 1) * 2) * u;
-      x.beginPath(); x.arc(cx, cy, 25, 0, 7); x.fillStyle = COL[s]; x.fill();
-      x.beginPath(); x.arc(cx, cy, 17, 0, 7); x.fillStyle = '#d7dbef'; x.fill();
+      const a = (bx + [1.9, 4.1][k % 2]) * s, b = (by + [1.7, 3.7][k >> 1]) * s;
+      x.fillStyle = shade(x, a - s * .7, b - s * .7, s * 1.4, s * 1.4, i); x.beginPath(); x.arc(a, b, s * .7, 0, 7); x.fill();
+      x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.arc(a, b, s * .46, 0, 7); x.fill();
     }
   }
-  const tri = (a, b, s) => { x.beginPath(); x.moveTo(a[0] * u, a[1] * u); x.lineTo(b[0] * u, b[1] * u); x.lineTo(7.5 * u, 7.5 * u); x.closePath(); x.fillStyle = COL[s]; x.fill(); };
-  tri([6, 6], [9, 6], 1); tri([9, 6], [9, 9], 2); tri([9, 9], [6, 9], 3); tri([6, 9], [6, 6], 0);
-  return c;
-}
-function piece(x, px, py, s, r, mov, t) {
-  x.save(); x.translate(px, py);
-  x.fillStyle = 'rgba(0,0,0,.28)'; x.beginPath(); x.ellipse(0, r * .7, r * .9, r * .35, 0, 0, 7); x.fill();
-  if (mov) { x.strokeStyle = '#fff'; x.lineWidth = 4; x.globalAlpha = .55 + .45 * Math.sin(t / 160); x.beginPath(); x.arc(0, 0, r * 1.25 + Math.sin(t / 160) * 2, 0, 7); x.stroke(); x.globalAlpha = 1; }
-  const g = x.createRadialGradient(-r * .3, -r * .35, r * .1, 0, 0, r); g.addColorStop(0, '#fff'); g.addColorStop(.25, COL[s]); g.addColorStop(1, DK[s]);
-  x.fillStyle = g; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill(); x.lineWidth = 3.5; x.strokeStyle = '#fff'; x.stroke();
-  x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-r * .3, -r * .4, r * .28, r * .16, -.6, 0, 7); x.fill();
-  x.restore();
-}
-const mvOf = (g, s) => [0, 1, 2, 3].filter(k => { const p = g.t[s][k]; return p < 0 ? g.roll == 6 : p + g.roll <= 56; });
-function frame(t) {
-  if (!V.run) return;
-  requestAnimationFrame(frame);
-  const dt = Math.min(.05, (t - (V.lt || t)) / 1000); V.lt = t;
-  const x = V.x, u = 60, list = [];
-  x.clearRect(0, 0, 900, 900); x.drawImage(V.board, 0, 0);
-  for (const s of [0, 2]) for (let k = 0; k < 4; k++) {
-    let d = V.disp[s][k]; const tg = V.tgt[s][k];
-    d = d < tg ? Math.min(tg, d + dt * 9) : tg; V.disp[s][k] = d;
-    const [px, py] = pos(s, k, d);
-    list.push({ s, k, px, py, mov: !V.busy && V.mov.some(m => m === k) && s === V.seat });
-  }
-  list.sort((a, b) => a.py - b.py);
-  for (const a of list) {
-    const same = list.filter(b => b !== a && Math.abs(b.px - a.px) < .3 && Math.abs(b.py - a.py) < .3), idx = same.filter(b => b.s < a.s || (b.s == a.s && b.k < a.k)).length;
-    const sh = same.length ? (idx - same.length / 2) * .22 : 0;
-    piece(x, (a.px + sh) * u, (a.py - (same.length ? .06 * idx : 0)) * u, a.s, same.length ? 15 : 20, a.mov, t);
-  }
-  const g = V.g;
-  for (const s of [0, 2]) { const el = Q('#vxtm' + s); if (!el) continue; const on = g && g.winner == null && g.seats[g.turn] === s && g.deadline; el.style.transform = on ? `scaleX(${Math.max(0, Math.min(1, (g.deadline - (Date.now() + V.off)) / TURN))})` : 'scaleX(0)'; }
+  [[6, 6, 6, 9], [6, 6, 9, 6], [9, 6, 9, 9], [6, 9, 9, 9]].forEach((q, i) => {
+    x.fillStyle = shade(x, 6 * s, 6 * s, 3 * s, 3 * s, i); x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(q[0] * s, q[1] * s); x.lineTo(q[2] * s, q[3] * s); x.lineTo(7.5 * s, 7.5 * s); x.closePath(); x.fill(); x.stroke();
+  });
+  x.fillStyle = '#e0a100'; x.font = `${s * .85}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  [8, 21, 34, 47].forEach(a => x.fillText('★', (T[a][0] + .5) * s, (T[a][1] + .55) * s));
 }
 
-// ---------- dice ----------
+// ---------- pieces (HB Ludo original) ----------
+function pawn(x, cx, cy, r, s, hl, t) {
+  x.save(); x.translate(cx, cy);
+  if (hl) { const p = .5 + .5 * Math.sin(t / 140); x.save(); x.shadowColor = hl; x.shadowBlur = r * (.5 + 1.3 * p); x.strokeStyle = hl; x.lineWidth = r * (.14 + .1 * p); x.globalAlpha = .45 + .55 * p; x.beginPath(); x.arc(0, r * .1, r * (1 + .14 * p), 0, 7); x.stroke(); x.restore(); }
+  x.fillStyle = 'rgba(0,0,0,.3)'; x.beginPath(); x.ellipse(0, r * .72, r * .72, r * .26, 0, 0, 7); x.fill();
+  const g = x.createRadialGradient(-r * .3, -r * .5, r * .05, 0, 0, r * 1.2); g.addColorStop(0, '#fff'); g.addColorStop(.3, C[s]); g.addColorStop(1, D[s]); x.fillStyle = g; x.strokeStyle = D[s]; x.lineWidth = r * .07;
+  x.beginPath(); x.moveTo(-r * .68, r * .7); x.quadraticCurveTo(-r * .6, r * .2, -r * .2, -r * .15); x.lineTo(r * .2, -r * .15); x.quadraticCurveTo(r * .6, r * .2, r * .68, r * .7); x.quadraticCurveTo(0, r * .92, -r * .68, r * .7); x.fill(); x.stroke();
+  x.beginPath(); x.arc(0, -r * .45, r * .36, 0, 7); x.fill(); x.stroke(); x.restore();
+}
+function along(an, t, a, b) {
+  const u = Math.max(0, Math.min(1, (t - an.t0) / an.d));
+  if (an.pts) { const n = an.pts.length - 1, g = u * n, i = Math.min(n - 1, Math.floor(g)), f = g - i, A = an.pts[i], B = an.pts[i + 1]; return [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, Math.sin(f * Math.PI) * .14]; }
+  const v = u * u * (3 - 2 * u); return [an.from[0] + (a - an.from[0]) * v, an.from[1] + (b - an.from[1]) * v, Math.sin(u * Math.PI) * .34];
+}
+const mineNow = () => { const g = V.g; return !!g && g.winner == null && cur(g) === V.seat; };
+function draw(x, t) {
+  const g = V.g, W = 900, s = W / 15, seats = g ? g.seats : (V.players.length ? V.players.map(p => p.seat) : [0, 2]);
+  x.clearRect(0, 0, W, W); x.drawImage(base, 0, 0);
+  x.textBaseline = 'middle'; x.textAlign = 'center';
+  for (const i of seats) {
+    const [bx, by] = BO[i];
+    if (g && cur(g) == i && g.winner == null) { x.strokeStyle = '#fff'; x.lineWidth = s * (.12 + .06 * Math.sin(t / 200)); x.strokeRect((bx + .12) * s, (by + .12) * s, 5.76 * s, 5.76 * s); }
+    x.fillStyle = '#140a3a'; x.font = `700 ${s * .5}px Fredoka,sans-serif`; x.fillText(V.names[i] || CN[i], (bx + 3) * s, (by + 4.78) * s, 4 * s);
+  }
+  const L = [], grp = {};
+  seats.forEach(i => [0, 1, 2, 3].forEach(k => { const p = V.t[i][k], [a, b] = posP(i, k, p), key = p < 0 ? i + 'b' + k : a + ',' + b; (grp[key] = grp[key] || []).push(L.length); L.push({ i, k, a, b, key }); }));
+  const ms = g && g.rolled && mineNow() && !V.busy ? mv(g, cur(g)) : [];
+  while (FP.length && t - FP[0][3] > 650) FP.shift();
+  for (const [fa, fb, fs, ft] of FP) { x.globalAlpha = .5 * Math.max(0, 1 - (t - ft) / 650); x.fillStyle = D[fs]; for (const d of [-1, 1]) { x.beginPath(); x.ellipse((fa + d * .13) * s, (fb + .22 + d * .07) * s, s * .09, s * .14, 0, 0, 7); x.fill(); } }
+  x.globalAlpha = 1;
+  const order = [...L.keys()].sort((p, q) => !!AN[L[p].i + '-' + L[p].k] - !!AN[L[q].i + '-' + L[q].k]);
+  order.forEach(n => {
+    const o = L[n], gp = grp[o.key], c = gp.length, j = gp.indexOf(n), id = o.i + '-' + o.k; let an = AN[id], a = o.a, b = o.b;
+    if (an && t - an.t0 >= an.d) { delete AN[id]; an = 0; }
+    const [ox, oy, scale] = an ? [0, 0, 1] : stackSlot(c, j), r = s * .46 * scale;
+    let h = 0;
+    if (an) {
+      for (const [lag, al] of [[70, .12], [35, .26]]) { const [pa, pb, ph] = along(an, t - lag, o.a, o.b); x.globalAlpha = al; pawn(x, pa * s, (pb - ph) * s - s * .05, r * .92, o.i, 0, t); }
+      x.globalAlpha = 1;
+      [a, b, h] = along(an, t, o.a, o.b); const k = 1 - Math.min(.5, h * 1.8);
+      x.save(); x.shadowColor = an.pts ? '#000' : C[o.i]; x.shadowBlur = s * .6; x.fillStyle = 'rgba(0,0,0,' + .6 * k + ')'; x.beginPath(); x.ellipse(a * s + h * s * .5, b * s + s * .3, r * k * 1.1, r * .4 * k, 0, 0, 7); x.fill(); x.restore();
+    }
+    const p = V.t[o.i][o.k], glow = !an && mineNow() && !V.busy && g.rolled && o.i == cur(g) && ms.includes(o.k);
+    // white glow on coloured squares, deep colour on white ones
+    const px = a * s + ox * s, py = (b - h) * s + oy * s - s * .05; x.save();
+    if (an && !an.pts) { const u = Math.max(0, Math.min(1, (t - an.t0) / an.d)), w = Math.sin(u * Math.PI), sq = u > .8 ? (1 - u) * 5 : u < .2 ? u * 5 : 1; x.translate(px, py + r * .8); x.rotate(an.dir * w * .24); x.scale(1 + (1 - sq) * .14, 1 - (1 - sq) * .16); x.translate(-px, -py - r * .8); }
+    pawn(x, px, py, r, o.i, glow ? (p > 50 || p == 0 ? '#fff' : D[o.i]) : 0, t); x.restore();
+  });
+}
+function startLoop() {
+  const id = V.loop = (V.loop || 0) + 1; V.run = true;
+  const f = t => {
+    if (!V.run || V.loop !== id) return;
+    requestAnimationFrame(f);
+    try { draw(V.x, t); } catch {}
+    const g = V.g;
+    for (const s of [0, 1, 2, 3]) { const el = Q('#vxtm' + s); if (!el) continue; const on = g && g.winner == null && g.seats[g.turn] === s && g.deadline; el.style.transform = on ? `scaleX(${Math.max(0, Math.min(1, (g.deadline - (Date.now() + V.off)) / TURN))})` : 'scaleX(0)'; }
+  };
+  requestAnimationFrame(f);
+}
+
+// ---------- dice (HB Ludo look, one dice per player) ----------
 function setDie(s, v) {
   const el = Q('#vxd' + s); if (!el) return;
+  el.style.borderColor = el.style.color = C[s];
   el.innerHTML = Array.from({ length: 9 }, (_, i) => `<i class="${(F[v] || []).includes(i) ? 'p' : ''}"></i>`).join('');
 }
 async function rollAnim(s, v) {
   const el = Q('#vxd' + s); if (!el) return;
-  el.classList.remove('me', 't'); void el.offsetWidth; el.classList.add('t');
+  el.classList.remove('me', 'spin'); void el.offsetWidth; el.classList.add('spin'); sfx('dice');
   for (let i = 0; i < 8; i++) { setDie(s, 1 + Math.random() * 6 | 0); await sleep(70); }
-  setDie(s, v); await sleep(120); el.classList.remove('t');
+  setDie(s, v); await sleep(120); el.classList.remove('spin');
 }
 vx.roll = function (s) {
   const g = V.g;
-  if (!g || V.busy || s !== V.seat || g.winner != null || g.seats[g.turn] !== s || g.rolled) return;
+  if (!g || V.busy || s !== V.seat || g.winner != null || cur(g) !== s || g.rolled) return;
   vsend({ a: 'roll' });
 };
+
+// ---------- movement animation (HB Ludo original, with Vortex sounds) ----------
+async function moveAnim(e) {
+  const { s, k } = e, from = pos(s, k);
+  if (e.p0 < 0) { sfx('open'); V.t[s][k] = 0; glide(s, k, from, 280); await sleep(300); }
+  else {
+    V.t[s][k] = e.p0;
+    for (let i = 0; i < e.r; i++) { const f = pos(s, k); V.t[s][k]++; glide(s, k, f, 150, i & 1 ? 1 : -1); FP.push([f[0], f[1], s, performance.now()]); sfx('step', i); await sleep(160); }
+    const q = e.p0 + e.r;
+    if (q <= 50 && [8, 21, 34, 47].includes(abs(s, q))) sfx('safe');
+    if (q == 56) sfx('home');
+  }
+  if (e.cap && e.cap.length) {
+    sfx('kill'); let long = 0;
+    e.cap.forEach(([o, j, q]) => {
+      const pts = []; for (let z = q; z >= 0; z--) pts.push(posP(o, j, z)); pts.push(posP(o, j, -1));
+      V.t[o][j] = -1; const d = Math.min(1300, 45 * pts.length + 250); long = Math.max(long, d);
+      AN[o + '-' + j] = { pts, from: pts[0], t0: performance.now(), d };
+    });
+    await sleep(long + 40);
+  }
+}
+async function playEvents(evs) {
+  for (const e of evs) {
+    if (!V.code) return;
+    if (e.e === 'roll') await rollAnim(e.s, e.v);
+    else if (e.e === 'move') await moveAnim(e);
+    else if (e.e === 'miss' && e.s === V.seat) toast('Time out: auto move played');
+  }
+}
 
 // ---------- game ----------
 function startGame(code) {
   V.code = code; V.cs = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
-  V.g = null; V.ended = false; V.busy = false; V.mov = []; V.players = []; V.chain = Promise.resolve(); V.retry = 0;
-  V.tgt = [0, 1, 2, 3].map(() => [-1, -1, -1, -1]); V.disp = V.tgt.map(a => a.slice());
+  V.g = null; V.ended = false; V.busy = false; V.mov = []; V.players = []; V.names = []; V.chain = Promise.resolve(); V.retry = 0; V.tk = '';
+  V.t = [0, 1, 2, 3].map(() => [-1, -1, -1, -1]);
+  for (const k in AN) delete AN[k]; FP.length = 0;
   buildGame(); show('vxg'); connect();
 }
 function buildGame() {
-  const pod = (s, r) => `<div class="vxpod ${r ? 'r' : ''}" id="vxp${s}" style="--n:${COL[s]}"><div class="vxd" id="vxd${s}" onclick="vx.roll(${s})"></div><div class="meta" id="vxm${s}">…</div><i class="vxtm" id="vxtm${s}"></i></div>`;
+  const pod = (s, r) => `<div class="vxpod ${r ? 'r' : ''}" id="vxp${s}" style="--n:${C[s]};visibility:hidden"><div class="slot"><div class="die" id="vxd${s}" onclick="vx.roll(${s})"></div></div><div class="meta" id="vxm${s}">…</div><i class="vxtm" id="vxtm${s}"></i></div>`;
   Q('#vxg').innerHTML = `<div class="row" style="justify-content:space-between"><button class="ib" onclick="vx.leave()">✕</button><small id="vxfair" style="color:#9ff;font-size:11px"></small></div>
-<div class="vxpods">${pod(0, 0)}${pod(2, 1)}</div><canvas id="vxcv" width="900" height="900"></canvas><div id="vxinfo">Waiting for opponent…</div><button class="vxq" onclick="vx.qm()">💬 Quick Message</button>`;
-  setDie(0, 6); setDie(2, 6);
-  V.board = mkBoard(); V.x = Q('#vxcv').getContext('2d');
+<div class="vxpods">${pod(0, 0)}${pod(1, 1)}</div><canvas id="vxcv" width="900" height="900"></canvas><div class="vxpods">${pod(3, 0)}${pod(2, 1)}</div><div id="vxinfo">Waiting for opponent…</div><button class="vxq" onclick="vx.qm()">💬 Quick Message</button>`;
+  [0, 1, 2, 3].forEach(s => setDie(s, 6));
+  board(900); V.x = Q('#vxcv').getContext('2d');
   Q('#vxcv').onclick = e => {
     const g = V.g; if (!g || V.busy || !V.mov.length) return;
     const r = e.target.getBoundingClientRect(), cx = (e.clientX - r.left) / r.width * 15, cy = (e.clientY - r.top) / r.height * 15;
-    let best = null, bd = .9;
-    for (const k of V.mov) { const [px, py] = pos(V.seat, k, V.disp[V.seat][k]), d = Math.hypot(px - cx, py - cy); if (d < bd) { bd = d; best = k; } }
+    let best = null, bd = 1;
+    for (const k of V.mov) { const [px, py] = posP(V.seat, k, V.t[V.seat][k]), d = Math.hypot(px - cx, py - cy); if (d < bd) { bd = d; best = k; } }
     if (best !== null) vsend({ a: 'move', k: best });
   };
-  V.run = true; V.lt = 0; requestAnimationFrame(frame);
+  startLoop();
 }
 async function connect() {
   const t = await token(); if (!t || !V.code) return;
@@ -350,26 +457,23 @@ async function onMsg(d) {
   if (!V.code) return;
   if (d.a === 'welcome') {
     V.seat = d.seat; V.entry = d.entry; V.retry = 0; V.players = d.players;
-    d.players.forEach(p => { Q('#vxm' + p.seat).innerHTML = `${av(p)} <span>${E(p.name)}</span><small>${p.seat === V.seat ? 'You' : 'Opponent'}</small>`; });
+    d.players.forEach(p => {
+      V.names[p.seat] = p.name;
+      const pe = Q('#vxp' + p.seat); if (pe) pe.style.visibility = 'visible';
+      Q('#vxm' + p.seat).innerHTML = `<div class="nm">${av(p)}<span>${E(p.name)}</span></div><small>${p.seat === V.seat ? 'You' : 'Opponent'}</small>`;
+    });
     Q('#vxfair').textContent = 'Hash ' + d.hash.slice(0, 10) + '…  Entry ' + d.entry + ' · Win ' + Math.floor(d.entry * 18 / 10);
     V.hash = d.hash;
     if (d.status === 'void') { toast('Game cancelled. Coins refunded.'); return vx.done(); }
-    if (d.g) { V.g = d.g; V.tgt = d.g.t.map(a => a.slice()); V.disp = d.g.t.map(a => a.slice()); setDie(0, d.g.roll); setDie(2, d.g.roll); V.off = d.serverNow - Date.now(); }
+    if (d.g) { V.g = d.g; V.t = d.g.t.map(a => a.slice()); V.off = d.serverNow - Date.now(); if (d.g.rolled) setDie(cur(d.g), d.g.roll); }
     if (d.end) { V.g = d.g; showEnd(d.end); }
     return ui();
   }
   if (d.a === 'state') {
     V.busy = true; ui();
-    for (const e of d.ev || []) {
-      if (e.e === 'roll') await rollAnim(e.s, e.v);
-      else if (e.e === 'move') {
-        V.tgt[e.s][e.k] = e.p; await sleep(Math.abs(e.p - V.disp[e.s][e.k]) * 111 + 220);
-        for (const c of e.cap) { V.tgt[c[0]][c[1]] = -1; V.disp[c[0]][c[1]] = -1; }
-        if (e.cap.length) await sleep(200);
-      } else if (e.e === 'miss' && e.s === V.seat) toast('Time out: auto move played');
-    }
-    V.g = d.g; V.tgt = d.g.t.map(a => a.slice()); V.off = d.serverNow - Date.now(); V.busy = false;
-    if (d.g.rolled || d.g.winner != null) { setDie(0, d.g.roll); setDie(2, d.g.roll); }
+    if (document.hidden) { for (const e of d.ev || []) if (e.e === 'roll') setDie(e.s, e.v); }
+    else await playEvents(d.ev || []);
+    V.g = d.g; V.t = d.g.t.map(a => a.slice()); V.off = d.serverNow - Date.now(); V.busy = false;
     return ui();
   }
   if (d.a === 'chat') return bubble(d.seat, d.k == 'e' ? EMO[d.i] : MSG[d.i], true);
@@ -380,14 +484,22 @@ async function onMsg(d) {
 function ui() {
   const g = V.g, info = Q('#vxinfo'); if (!info) return;
   if (!g) { info.textContent = 'Waiting for opponent…'; return; }
-  const cs = g.seats[g.turn], mine = cs === V.seat && g.winner == null;
-  for (const s of [0, 2]) { Q('#vxp' + s).classList.toggle('on', s === cs && g.winner == null); const d = Q('#vxd' + s); if (!d.classList.contains('t')) d.classList.toggle('me', mine && s === V.seat && !g.rolled && !V.busy); }
-  V.mov = mine && g.rolled && !V.busy ? mvOf(g, V.seat) : [];
+  const cs = cur(g), mine = cs === V.seat && g.winner == null;
+  for (const s of g.seats) {
+    const p = Q('#vxp' + s), d = Q('#vxd' + s); if (!p || !d) continue;
+    p.classList.toggle('on', s === cs && g.winner == null);
+    d.style.opacity = s === cs ? 1 : .45;
+    if (!d.classList.contains('spin')) d.classList.toggle('me', mine && s === V.seat && !g.rolled && !V.busy);
+  }
+  V.mov = mine && g.rolled && !V.busy ? mv(g, V.seat) : [];
+  const tk = g.seq + ':' + cs;
+  if (mine && !g.rolled && !V.busy && V.tk !== tk) { V.tk = tk; sfx('turn'); }
   info.textContent = g.winner != null ? 'Game over' : V.busy ? '' : mine ? (g.rolled ? 'Tap a glowing piece' : 'Your turn: tap the dice') : "Opponent's turn";
 }
 function showEnd(d) {
-  if (V.ended) return; V.ended = true; V.end = d; V.run = false;
+  if (V.ended) return; V.ended = true; V.end = d;
   const won = d.winner === V.seat, why = d.reason === 'forfeit' ? (won ? 'Opponent left the game' : 'You left the game') : d.reason === 'timeout' ? (won ? 'Opponent ran out of time' : 'You ran out of time') : '';
+  sfx(won ? 'win' : 'lose');
   openM(`<h2>${won ? '🎉 You won!' : 'You lost'}</h2>${why ? `<small>${why}</small>` : ''}<div class="vxbal" style="font-size:34px;color:${won ? '#39ff88' : '#ff5577'}">${won ? '+' + d.prize : '-' + d.entry} 🪙</div><small>Entry ${d.entry} · Platform share ${d.fee}</small><button class="btn" onclick="vx.vf()">Verify fairness</button><button class="btn" onclick="vx.done()">Back to Vortex Zone</button>`);
 }
 vx.vf = async function () { showVerifyEnd(await verify(V.end), V.end.hash); };
@@ -406,15 +518,6 @@ vx.leave = function () {
 vx.doLeave = () => vsend({ a: 'leave' });
 
 // ---------- quick messages (silent popup; soft sound only when a message is sent/received) ----------
-let ac;
-function blip(f1, f2) {
-  try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + .12);
-    g.gain.setValueAtTime(.05, t); g.gain.exponentialRampToValueAtTime(.0001, t + .18);
-    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .2);
-  } catch {}
-}
 vx.qm = function () {
   if (Q('#vxqp')) return;
   const o = document.createElement('div'); o.id = 'vxqo'; o.onclick = vx.qc;
@@ -428,6 +531,6 @@ function bubble(seat, text, incoming) {
   const pod = Q('#vxp' + seat); if (!pod) return;
   const old = pod.querySelector('.vxbub'); if (old) old.remove();
   const b = document.createElement('div'); b.className = 'vxbub'; b.textContent = text; pod.appendChild(b);
-  setTimeout(() => b.remove(), 2400); incoming ? blip(520, 700) : blip(660, 880);
+  setTimeout(() => b.remove(), 2400); sfx(incoming ? 'chatin' : 'chatout');
 }
 })();
