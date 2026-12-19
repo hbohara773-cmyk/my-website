@@ -9,7 +9,7 @@ const ST = [0, 13, 26, 39], BO = [[0, 0], [9, 0], [9, 9], [0, 9]];
 const F = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const EMO = ['😀', '😂', '😎', '😡', '😭', '👍', '🔥', '🎉'], MSG = ['Hello!', 'Good luck!', 'Nice move!', 'Well played!', 'Hurry up!', 'Oops!', 'Thanks!', 'Good game!'];
 const TURN = 15000;
-let me = null, authP = null, V = { off: 0, busy: false };
+let me = null, authP = null, V = { off: 0, busy: false, err: '' };
 
 // ---------- styles + home button ----------
 const css = document.createElement('style');
@@ -66,21 +66,22 @@ home.insertBefore(hb, home.querySelector('.tour'));
 for (const id of ['vx', 'vxg']) { const d = document.createElement('div'); d.id = id; d.className = 'scr'; app.appendChild(d); }
 
 // ---------- auth + api ----------
+const fbUserNow = () => (window.firebase && firebase.apps && firebase.apps.length) ? firebase.auth().currentUser : null;
 function authReady() {
   if (authP) return authP;
   authP = (async () => {
     try {
-      if (typeof fbReady === 'undefined' || !fbReady) return null;
+      if (typeof fbReady === 'undefined' || !fbReady) throw new Error('no firebase');
       await fbReady;
       return await new Promise(r => firebase.auth().onAuthStateChanged(u => { r(u); authChanged(); }));
-    } catch { return null; }
+    } catch { setTimeout(() => { authP = null; }, 0); return null; }
   })();
   return authP;
 }
 function authChanged() { if (Q('#vx').classList.contains('on') && !V.code) vx.open(); }
 async function token() {
   await authReady();
-  const u = window.firebase && firebase.apps.length && firebase.auth().currentUser;
+  const u = fbUserNow();
   return u ? u.getIdToken() : null;
 }
 async function api(path, body) {
@@ -88,7 +89,7 @@ async function api(path, body) {
   if (!t) throw new Error('Please log in with Google');
   const r = await fetch('/vortex/api' + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Request failed');
+  if (!r.ok) throw new Error(j.error || ('Server error ' + r.status));
   return j;
 }
 const wsUrl = p => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + p;
@@ -97,6 +98,7 @@ const fmt = t => new Date(t).toLocaleDateString('en', { month: 'short', day: 'nu
 const hdr = (title, back) => `<div class="row"><button class="ib" onclick="${back}">←</button><h2>${title}</h2></div>`;
 function need() {
   if (me) return true;
+  if (fbUserNow()) { toast(V.err ? 'Server error: ' + V.err : 'Loading your wallet… try again'); vx.open(); return false; }
   openM('<h2>Log in required</h2><p>Log in with Google to use your Vortex wallet.</p><button class="btn" onclick="vx.login()">G&nbsp; Continue with Google</button><button class="btn" onclick="closeM()">Cancel</button>');
   return false;
 }
@@ -106,13 +108,14 @@ const vx = window.vx = {};
 vx.open = async function () {
   authReady(); show('vx');
   if (!me) Q('#vx').innerHTML = '<div class="vxspin"></div>';
-  try { me = await api('/me'); } catch (e) { me = null; }
+  V.err = '';
+  try { me = await api('/me'); } catch (e) { me = null; V.err = fbUserNow() ? (e.message || 'Request failed') : ''; }
   hub();
 };
 function hub() {
   Q('#vx').innerHTML = `<div class="row"><button class="ib" onclick="show('home')">←</button><div class="vxh"><b>VORTEX</b><small>ZONE</small></div><em class="vxon">ONLINE</em></div>
 <div class="card"><b style="color:#c9b3ff">WELCOME TO VORTEX ZONE</b><small>1v1 Ludo with coins. Every dice roll is provably fair.</small></div>
-${me ? `<div class="card"><small>YOUR BALANCE</small><div class="vxbal">🪙 ${E(me.balance)}</div><div class="row" style="justify-content:center"><small>Wallet UID</small><b class="vxuid">${E(me.uid)}</b><button class="vxcp" onclick="vx.copy('${E(me.uid)}')">Copy</button></div></div>` : '<div class="card"><small>Log in to see your wallet and coins.</small></div>'}
+${me ? `<div class="card"><small>YOUR BALANCE</small><div class="vxbal">🪙 ${E(me.balance)}</div><div class="row" style="justify-content:center"><small>Wallet UID</small><b class="vxuid">${E(me.uid)}</b><button class="vxcp" onclick="vx.copy('${E(me.uid)}')">Copy</button></div></div>` : V.err ? `<div class="card"><b style="color:#ff5577">⚠️ Could not load your wallet</b><small>${E(V.err)}</small><button class="btn" onclick="vx.open()">Retry</button></div>` : '<div class="card"><small>Log in to see your wallet and coins.</small><button class="btn" onclick="vx.login()">G&nbsp; Continue with Google</button></div>'}
 ${me && me.active ? '<button class="big" style="border-color:#2dff88" onclick="vx.resume()">▶ Resume your game</button>' : ''}
 <button class="big" onclick="vx.get()">🪙 Get Coin</button>
 <button class="big" onclick="vx.play()">🎲 Play Game</button>
