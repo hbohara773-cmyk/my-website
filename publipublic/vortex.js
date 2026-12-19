@@ -128,12 +128,19 @@ vx.get = function () {
   if (!need()) return;
   Q('#vx').innerHTML = hdr('Get Coin', 'vx.open()') + `<div class="card"><small>1 coin = Rs 1. Choose a pack, then send the order on WhatsApp.</small></div><div class="vxg2">${PACKS.map(c => `<button class="vxe" onclick="vx.buy(${c})">🪙 ${c}<small>Rs ${c}</small></button>`).join('')}</div>`;
 };
-vx.buy = async function (c) {
+// Pack tap only shows a confirm box. The order is created ONLY when the WhatsApp button is tapped.
+vx.buy = function (c) {
+  openM(`<h2>🪙 ${c} coins · Rs ${c}</h2><div class="card" style="gap:6px"><small>Your Wallet UID</small><b class="vxuid">${E(me.uid)}</b><button class="vxcp" onclick="vx.copy('${E(me.uid)}')">Copy UID</button></div><button class="btn" onclick="vx.order(${c})">Send order on WhatsApp</button><small>Order is created only when you tap the button above.</small><button class="btn" onclick="closeM()">Cancel</button>`);
+};
+vx.order = async function (c) {
+  const w = window.open('', '_blank');
   try {
     const o = await api('/order', { coins: c });
     const text = `Vortex Zone coin order\nOrder: #${o.id}\nUID: ${o.uid}\nCoins: ${o.coins}\nAmount: Rs ${o.price}\nPlease send the payment details. I will pay and send the screenshot for verification.`;
-    openM(`<h2>Order #${E(o.id)}</h2><div class="card" style="gap:6px"><small>Your Wallet UID</small><b class="vxuid">${E(o.uid)}</b><button class="vxcp" onclick="vx.copy('${E(o.uid)}')">Copy UID</button></div><p>🪙 ${E(o.coins)} coins · Rs ${E(o.price)}</p><a class="btn" style="text-decoration:none;display:block" target="_blank" rel="noopener" href="https://wa.me/${WA}?text=${encodeURIComponent(text)}">Send order on WhatsApp</a><small>Coins are added after your payment is verified.</small><button class="btn" onclick="closeM()">Close</button>`);
-  } catch (e) { toast(e.message); }
+    const url = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
+    closeM();
+    if (w) w.location.href = url; else location.href = url;
+  } catch (e) { if (w) w.close(); toast(e.message); }
 };
 
 vx.wd = function () {
