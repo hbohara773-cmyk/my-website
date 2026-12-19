@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Vortex Admin</title>
+<style>
+:root{--bg:#0d0a1f;--card:#171233;--line:#2e2760;--ink:#f1eeff;--mute:#9b94c9;--acc:#8b5cff;--ok:#2dd47a;--bad:#ff5577}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif;padding:14px;max-width:760px;margin:auto}
+h1{font-size:20px;margin:6px 0 12px}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+input,select,button{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0d0a1f;color:var(--ink);width:100%;margin:4px 0}
+button{background:var(--acc);border:0;font-weight:600;cursor:pointer;width:auto;padding:9px 14px}
+button.s{background:#2a2358}button.ok{background:var(--ok);color:#04230f}button.bad{background:var(--bad)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button{background:#2a2358}.tabs button.on{background:var(--acc)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.n{font-size:22px;font-weight:700}.m{color:var(--mute);font-size:12px}
+.row{border-top:1px solid var(--line);padding:9px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.row:first-child{border-top:0}.tag{font-size:12px;padding:2px 8px;border-radius:8px;background:#2a2358}
+.hide{display:none}#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#fff;color:#111;padding:9px 16px;border-radius:12px;font-weight:600;opacity:0;transition:.3s;pointer-events:none}#msg.on{opacity:1}
+</style></head><body>
+<h1>Vortex Admin</h1>
+<div id="login" class="card"><h2>Admin key</h2><input id="key" type="password" placeholder="Enter ADMIN_KEY" autocomplete="off"><button onclick="signin()">Sign in</button></div>
+<div id="app" class="hide">
+<div class="grid" id="sum"></div>
+<div class="tabs" style="margin-top:12px"><button data-t="orders" class="on">Orders</button><button data-t="wd">Withdrawals</button><button data-t="add">Add / remove coins</button><button data-t="user">Find user</button><button class="s" onclick="signout()">Sign out</button></div>
+<div id="t-orders" class="card"></div>
+<div id="t-wd" class="card hide"></div>
+<div id="t-add" class="card hide"><h2>Add or remove coins</h2><input id="au" inputmode="numeric" maxlength="6" placeholder="Wallet UID (6 digits)"><input id="aa" type="number" placeholder="Amount (negative removes)"><input id="an" maxlength="80" placeholder="Reason / note (required)"><label class="m"><input id="ac" type="checkbox" style="width:auto"> Confirm (needed for 5000 or more)</label><br><button onclick="addCoin()">Apply</button></div>
+<div id="t-user" class="card hide"><h2>Find user</h2><input id="fu" inputmode="numeric" maxlength="6" placeholder="Wallet UID"><button onclick="findUser()">Search</button><div id="fr"></div></div>
+</div><div id="msg"></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let K=sessionStorage.getItem('vxk')||'';
+function say(t){const m=$('#msg');m.textContent=t;m.classList.add('on');setTimeout(()=>m.classList.remove('on'),2200)}
+async function call(path,body){
+  const r=await fetch('/vortex/admin'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+K,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Error');return j}
+async function signin(){K=$('#key').value.trim();try{await call('/summary');sessionStorage.setItem('vxk',K);start()}catch(e){say(e.message)}}
+function signout(){sessionStorage.removeItem('vxk');location.reload()}
+const T=t=>new Date(t).toLocaleString();
+async function start(){$('#login').classList.add('hide');$('#app').classList.remove('hide');load()}
+async function load(){
+  try{
+    const s=await call('/summary');
+    $('#sum').innerHTML=[['Pending orders',s.pendingOrders],['Pending withdrawals',s.pendingWithdrawals],['Users',s.users],['Coins held by users',s.holding],['Games played',s.games],['Platform earnings',s.platformFees],['Live games',s.liveGames]].map(x=>`<div class="card" style="margin:0"><div class="n">${x[1]}</div><div class="m">${x[0]}</div></div>`).join('');
+    const o=await call('/orders');
+    $('#t-orders').innerHTML='<h2>Coin orders</h2>'+(o.rows.map(r=>`<div class="row"><div><b>#${r.id}</b> UID <b>${esc(r.uid)}</b><br>🪙 ${r.coins} · Rs ${r.coins}<br><span class="m">${T(r.created)}</span></div><div>${r.status=='pending'?`<button class="ok" onclick="ord(${r.id},'confirm')">Confirm paid</button> <button class="bad" onclick="ord(${r.id},'reject')">Reject</button>`:`<span class="tag">${esc(r.status)}</span>`}</div></div>`).join('')||'<p class="m">No orders</p>');
+    const w=await call('/withdrawals');
+    $('#t-wd').innerHTML='<h2>Withdrawals</h2>'+(w.rows.map(r=>`<div class="row"><div><b>#${r.id}</b> UID <b>${esc(r.uid)}</b><br>Pay <b>Rs ${r.net}</b> (${r.coins} coins, charge ${r.fee})<br>${esc(r.method)}: ${esc(r.dest)}<br>${esc(r.acc_name)} · ${esc(r.acc_no)}<br><span class="m">${T(r.created)}</span></div><div>${r.status=='pending'?`<button class="ok" onclick="wd(${r.id},'paid')">Mark paid</button> <button class="bad" onclick="wd(${r.id},'reject')">Reject + refund</button>`:`<span class="tag">${esc(r.status)}</span>`}</div></div>`).join('')||'<p class="m">No withdrawals</p>');
+  }catch(e){say(e.message);if(/key|attempts/i.test(e.message))signout()}
+}
+async function ord(id,action){if(!confirm(action=='confirm'?'Payment received? Coins will be added.':'Reject this order?'))return;try{await call('/order',{id,action});say('Done');load()}catch(e){say(e.message)}}
+async function wd(id,action){if(!confirm(action=='paid'?'Have you sent the money?':'Reject and refund coins?'))return;try{await call('/withdrawal',{id,action});say('Done');load()}catch(e){say(e.message)}}
+async function addCoin(){
+  const uid=$('#au').value.trim(),amount=+$('#aa').value,note=$('#an').value.trim();
+  if(!confirm(`Apply ${amount} coins to UID ${uid}?`))return;
+  try{await call('/add-coin',{uid,amount,note,confirm:$('#ac').checked});say('Coins updated');$('#aa').value='';$('#an').value='';load()}catch(e){say(e.message)}}
+async function findUser(){
+  try{const r=await call('/user?uid='+encodeURIComponent($('#fu').value.trim()));
+  $('#fr').innerHTML=`<p><b>${esc(r.user.name)}</b> · UID ${esc(r.user.uid)}<br>${esc(r.user.email||'')}<br>Balance: <b>${r.user.balance}</b></p>`+r.ledger.map(l=>`<div class="row"><span>${esc(l.type)} <span class="m">${esc(l.note||'')} · ${T(l.created)}</span></span><b style="color:${l.amount>0?'var(--ok)':'var(--bad)'}">${l.amount>0?'+':''}${l.amount}</b></div>`).join('')}catch(e){say(e.message)}}
+document.querySelectorAll('.tabs [data-t]').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs [data-t]').forEach(x=>x.classList.toggle('on',x==b));['orders','wd','add','user'].forEach(t=>$('#t-'+t).classList.toggle('hide',t!=b.dataset.t));if(b.dataset.t=='orders'||b.dataset.t=='wd')load()});
+$('#key').addEventListener('keydown',e=>{if(e.key=='Enter')signin()});
+if(K)call('/summary').then(start).catch(()=>sessionStorage.removeItem('vxk'));
+</script></body></html>
