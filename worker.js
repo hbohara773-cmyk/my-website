@@ -2,6 +2,8 @@
 // Serves the static site from ./publipublic and routes room traffic to Durable Objects.
 
 export { Room } from './room.js';
+export { VortexRoom } from './vortex-room.js';
+import { handleVortex } from './vortex-api.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -25,6 +27,17 @@ export default {
     const url = new URL(request.url);
     if (url.protocol === 'http:') {
       return Response.redirect('https://' + url.host + url.pathname + url.search + url.hash, 301);
+    }
+
+    // Vortex Zone (separate module; any failure here never touches the old game)
+    if (url.pathname.startsWith('/vortex/')) {
+      try { return await handleVortex(request, env, url); }
+      catch (err) {
+        console.error('Vortex error', err);
+        return new Response(JSON.stringify({ error: 'Vortex Zone is unavailable' }), {
+          status: 500, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
+      }
     }
 
     if (url.pathname == '/api/status') {
