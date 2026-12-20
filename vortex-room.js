@@ -1,10 +1,11 @@
-// Vortex Zone — matchmaking + 1v1 game rooms (Durable Object).
+// Vortex Zone — friends rooms, online matchmaking and 2/3/4 player game rooms (Durable Object).
 // Dice are provably fair: the server commits to a secret seed (SHA-256 hash) before the game,
 // every roll is HMAC-SHA256(server_seed, client_seeds:roll_number), and the seed is revealed after the game.
-import { getUser, adjust, settle, voidGame } from './vortex-api.js';
+import { getUser, adjust, settle, voidGame, ensure, markOut, ENTRIES } from './vortex-api.js';
 
 const ST = [0, 13, 26, 39], SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
-const TURN_MS = 15000, QUEUE_MS = 60000, START_MS = 30000;
+const TURN_MS = 15000, QUEUE_MS = 60000, MATCH_MS = 30000, START_MS = 30000, ROOM_MS = 600000;
+const LAYOUT = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 const AL = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const enc = new TextEncoder();
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -21,15 +22,23 @@ async function rollAt(seed, cs, n) {
   return 1;
 }
 
-// ---------- Ludo rules (same as HB Ludo, 2 players: seats 0 and 2) ----------
+// ---------- Ludo rules (same as HB Ludo, 2-4 players) ----------
 const abs = (s, p) => (ST[s] + p) % 52;
 const cur = g => g.seats[g.turn];
 const mv = (g, s) => [0, 1, 2, 3].filter(k => { const p = g.t[s][k]; return p < 0 ? g.roll == 6 : p + g.roll <= 56; });
-function nextTurn(g) { if (g.winner != null) return; do g.turn = (g.turn + 1) % g.seats.length; while (g.fin.includes(cur(g))); g.rolled = false; g.sixes = 0; }
+function nextTurn(g) { if (g.winner != null) return; do g.turn = (g.turn + 1) % g.seats.length; while (g.out.includes(cur(g))); g.rolled = false; g.sixes = 0; }
 function armTurn(g, t = Date.now()) { if (g.winner != null) { g.deadline = 0; g.phase = 'done'; return; } g.phase = g.rolled ? 'move' : 'roll'; g.deadline = t + TURN_MS; }
-function makeGame(first) {
-  const g = { seats: [0, 2], t: [0, 1, 2, 3].map(() => [-1, -1, -1, -1]), turn: first, roll: 6, rolled: false, sixes: 0, winner: null, fin: [], miss: [0, 0, 0, 0], seq: 0, first };
+function makeGame(first, seats) {
+  const g = { seats, t: [0, 1, 2, 3].map(() => [-1, -1, -1, -1]), turn: first, roll: 6, rolled: false, sixes: 0, winner: null, out: [], miss: [0, 0, 0, 0], seq: 0 };
   armTurn(g); return g;
+}
+// a player leaves (or is removed): their pieces vanish, the others carry on; last one standing wins
+function dropSeat(g, seat) {
+  if (g.out.includes(seat)) return;
+  g.out.push(seat); g.t[seat] = [-1, -1, -1, -1];
+  const rest = g.seats.filter(s => !g.out.includes(s));
+  if (rest.length === 1) { g.winner = rest[0]; return; }
+  if (cur(g) === seat) nextTurn(g);
 }
 function doRoll(g, v) {
   const s = cur(g);
@@ -56,11 +65,8 @@ function doMove(g, k) {
   if (lone != null) cap.push([s, lone, g.t[s][lone]]);
   cap.forEach(([o, j]) => g.t[o][j] = -1);
   const extra = r == 6 || p == 56 || cap.some(c => c[0] != s);
-  if (g.t[s].every(q => q == 56)) {
-    g.fin.push(s);
-    if (g.fin.length >= g.seats.length - 1) { g.seats.forEach(o => g.fin.includes(o) || g.fin.push(o)); g.winner = g.fin[0]; }
-    else nextTurn(g);
-  } else if (extra) { g.rolled = false; if (r != 6) g.sixes = 0; }
+  if (g.t[s].every(q => q == 56)) g.winner = s; // first to bring all 4 pieces home wins the pot
+  else if (extra) { g.rolled = false; if (r != 6) g.sixes = 0; }
   else nextTurn(g);
   return [{ e: 'move', s, k, r, p0, cap, p }];
 }
@@ -74,7 +80,7 @@ function chooseMove(g) {
   opts.sort((a, b) => b.score - a.score);
   return opts.length ? opts[0].k : null;
 }
-const pubG = g => ({ seats: g.seats, t: g.t, turn: g.turn, roll: g.roll, rolled: g.rolled, sixes: g.sixes, winner: g.winner, phase: g.phase, deadline: g.deadline, seq: g.seq });
+const pubG = g => ({ seats: g.seats, out: g.out, t: g.t, turn: g.turn, roll: g.roll, rolled: g.rolled, sixes: g.sixes, winner: g.winner, phase: g.phase, deadline: g.deadline, seq: g.seq });
 const pubPlayers = G => G.players.map(p => ({ seat: p.seat, name: p.name, photo: p.photo }));
 const rndCode = () => { const a = new Uint8Array(6); crypto.getRandomValues(a); return 'VX' + [...a].map(x => AL[x % AL.length]).join(''); };
 
@@ -102,44 +108,77 @@ export class VortexRoom {
     if (path === '/init' && request.method === 'POST') return this.run(() => this.init(request));
     let m = path.match(/\/queue\/(\d+)$/);
     if (m && ws) return this.accept({ mode: 'q', entry: +m[1] });
+    m = path.match(/\/room\/(FGN[A-Z0-9]{3})$/);
+    if (m && ws) return this.accept({ mode: 'r', code: m[1] });
     m = path.match(/\/game\/(VX[A-Z0-9]{6})$/);
     if (m && ws) return (await this.state.storage.get('G')) ? this.accept({ mode: 'g' }) : this.reject('Game not found');
     return new Response('Not found', { status: 404 });
   }
 
-  // ---------- game creation (called only by the queue, never from outside) ----------
+  // ---------- game creation (called only by the queue / room, never from outside) ----------
   async init(request) {
     const st = this.state.storage;
     if (await st.get('G')) return new Response('exists', { status: 409 });
-    const b = await request.json();
+    const b = await request.json(), n = (b.players || []).length;
+    if (n < 2 || n > 4) return new Response('bad players', { status: 400 });
+    const seats = LAYOUT[n];
     const sd = new Uint8Array(32); crypto.getRandomValues(sd);
     const seed = hex(sd), hash = await sha(seed);
     const G = {
       code: b.code, entry: b.entry, hash, seed, status: 'live', rolls: [], cs: null, game: null, end: null, settled: false,
-      players: b.players.map((p, i) => ({ uid: p.uid, name: p.name, photo: p.photo, seat: [0, 2][i], cs: null })),
+      players: b.players.map((p, i) => ({ uid: p.uid, name: p.name, photo: p.photo, seat: seats[i], cs: null })),
     };
-    await this.env.DB.prepare("INSERT INTO vx_games(id,entry,p1,p2,hash,status,created) VALUES(?,?,?,?,?,'live',?)")
-      .bind(G.code, G.entry, G.players[0].uid, G.players[1].uid, hash, Date.now()).run();
+    await ensure(this.env.DB);
+    const q = (sql, ...a) => this.env.DB.prepare(sql).bind(...a);
+    await this.env.DB.batch([
+      q("INSERT INTO vx_games(id,entry,p1,p2,hash,status,created) VALUES(?,?,?,?,?,'live',?)", G.code, G.entry, G.players[0].uid, G.players[1].uid, hash, Date.now()),
+      ...G.players.map(p => q('INSERT OR IGNORE INTO vx_gp(game,uid,active) VALUES(?,?,1)', G.code, p.uid)),
+    ]);
     await st.put('G', G);
     await st.setAlarm(Date.now() + START_MS);
     return new Response('ok');
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== 'string' || raw.length > 1500) return;
+    if (typeof raw !== 'string' || raw.length > 4000) return;
     let d; try { d = JSON.parse(raw); } catch { return; }
     const att = ws.deserializeAttachment() || {};
     if (d.a === 'ping') return this.send(ws, { a: 'pong' });
     if (att.mode === 'q') return this.qMsg(ws, att, d);
+    if (att.mode === 'r') return this.run(() => this.rMsg(ws, d));
     if (att.mode === 'g') return this.run(() => this.gMsg(ws, att, d));
   }
   async webSocketClose(ws) {
     const att = ws.deserializeAttachment() || {};
-    if (att.mode === 'q' && att.stage === 'wait') await adjust(this.env, att.uid, att.entry, 'refund', 'q:' + att.id, 'Search cancelled');
+    if (att.mode === 'q' && att.stage === 'wait') {
+      try { ws.serializeAttachment({ ...att, stage: 'cancelled' }); } catch {}
+      await adjust(this.env, att.uid, att.entry, 'refund', 'q:' + att.id, 'Search cancelled');
+      this.qBroadcast(); await this.qSchedule();
+    } else if (att.mode === 'r' && att.stage === 'in') {
+      await this.run(() => this.rLeave(ws));
+    }
   }
   async webSocketError(ws) { try { ws.close(1011, 'error'); } catch {} }
 
-  // ---------- matchmaking queue (one queue per entry amount) ----------
+  // =====================================================================
+  // ONLINE MATCHMAKING (one queue per entry amount)
+  // starts at once when 4 players are found, or after 30 s with 2-3 players
+  // =====================================================================
+  qWait() {
+    return this.state.getWebSockets().map(ws => ({ ws, a: ws.deserializeAttachment() || {} }))
+      .filter(x => x.a.mode === 'q' && x.a.stage === 'wait' && x.ws.readyState === 1).sort((x, y) => x.a.joined - y.a.joined);
+  }
+  qBroadcast() {
+    const w = this.qWait(); if (!w.length) return;
+    for (const x of w) this.send(x.ws, { a: 'q', n: w.length, since: w[0].a.joined, win: MATCH_MS, serverNow: Date.now() });
+  }
+  async qSchedule() {
+    const w = this.qWait(); if (!w.length) return;
+    const now = Date.now(); let nx = Infinity;
+    const t30 = w[0].a.joined + MATCH_MS; if (t30 > now) nx = t30;
+    for (const x of w) { const t = x.a.joined + QUEUE_MS; if (t > now && t < nx) nx = t; }
+    if (nx < Infinity) await this.state.storage.setAlarm(nx + 50);
+  }
   async qMsg(ws, att, d) {
     if (d.a === 'auth' && att.stage === 'new') {
       ws.serializeAttachment({ ...att, stage: 'authing' });
@@ -155,13 +194,14 @@ export class VortexRoom {
         if (ws.readyState !== 1) { await adjust(this.env, u.uid, att.entry, 'refund', 'q:' + att.id, 'Search cancelled'); return; }
         ws.serializeAttachment(na);
         this.send(ws, { a: 'queued', entry: att.entry });
-        await this.state.storage.setAlarm(Date.now() + QUEUE_MS);
       } finally { this.pend.delete(u.uid); }
       await this.match();
+      this.qBroadcast(); await this.qSchedule();
     } else if (d.a === 'cancel' && att.stage === 'wait') {
       ws.serializeAttachment({ ...att, stage: 'cancelled' });
       await adjust(this.env, att.uid, att.entry, 'refund', 'q:' + att.id, 'Search cancelled');
       try { ws.close(1000, 'cancelled'); } catch {}
+      this.qBroadcast(); await this.qSchedule();
     }
   }
   async match() {
@@ -169,19 +209,133 @@ export class VortexRoom {
     this.busy = true;
     try {
       for (;;) {
-        const w = this.state.getWebSockets().map(ws => ({ ws, a: ws.deserializeAttachment() || {} }))
-          .filter(x => x.a.mode === 'q' && x.a.stage === 'wait' && x.ws.readyState === 1).sort((x, y) => x.a.joined - y.a.joined);
+        const w = this.qWait();
         if (w.length < 2) break;
-        const [x, y] = w, code = rndCode();
+        let grp;
+        if (w.length >= 4) grp = w.slice(0, 4);
+        else if (Date.now() - w[0].a.joined >= MATCH_MS) grp = w;
+        else break;
+        // lock the group first so a cancel can never refund someone who is being matched
+        for (const q of grp) q.ws.serializeAttachment({ ...q.a, stage: 'matched' });
+        const code = rndCode();
         const stub = this.env.VORTEX.get(this.env.VORTEX.idFromName('g' + code));
-        const r = await stub.fetch('https://vx/init', { method: 'POST', body: JSON.stringify({ code, entry: x.a.entry, players: [x, y].map(q => ({ uid: q.a.uid, name: q.a.name, photo: q.a.photo })) }) });
-        if (!r.ok) break;
-        for (const q of [x, y]) { q.ws.serializeAttachment({ ...q.a, stage: 'matched' }); this.send(q.ws, { a: 'matched', code }); try { q.ws.close(1000, 'matched'); } catch {} }
+        let ok = false;
+        try {
+          const r = await stub.fetch('https://vx/init', { method: 'POST', body: JSON.stringify({ code, entry: grp[0].a.entry, players: grp.map(q => ({ uid: q.a.uid, name: q.a.name, photo: q.a.photo })) }) });
+          ok = r.ok;
+        } catch {}
+        if (!ok) { for (const q of grp) q.ws.serializeAttachment({ ...q.a, stage: 'wait' }); break; }
+        for (const q of grp) { this.send(q.ws, { a: 'matched', code }); try { q.ws.close(1000, 'matched'); } catch {} }
       }
     } finally { this.busy = false; }
   }
+  async qAlarm() {
+    await this.match();
+    const now = Date.now();
+    for (const { ws, a } of this.qWait()) {
+      if (now - a.joined >= QUEUE_MS) {
+        ws.serializeAttachment({ ...a, stage: 'timeout' });
+        await adjust(this.env, a.uid, a.entry, 'refund', 'q:' + a.id, 'No opponent found');
+        this.send(ws, { a: 'timeout' }); try { ws.close(1000, 'timeout'); } catch {}
+      }
+    }
+    this.qBroadcast(); await this.qSchedule();
+  }
 
-  // ---------- game messages ----------
+  // =====================================================================
+  // FRIENDS ROOM: code is FGN + 3 characters. Everybody pays the same entry when joining.
+  // =====================================================================
+  members() {
+    return this.state.getWebSockets().map(ws => ({ ws, a: ws.deserializeAttachment() || {} }))
+      .filter(x => x.a.mode === 'r' && x.a.stage === 'in').sort((x, y) => x.a.joined - y.a.joined);
+  }
+  lobbyView(R) {
+    const ms = this.members(), players = ms.map(m => ({ uid: m.a.uid, name: m.a.name, photo: m.a.photo }));
+    for (const m of ms) this.send(m.ws, { a: 'lobby', code: R.code, entry: R.entry, max: R.max, host: R.host, you: m.a.uid, players });
+  }
+  async rMsg(ws, d) {
+    const att = ws.deserializeAttachment() || {}, st = this.state.storage;
+    const fail = m => { this.send(ws, { a: 'err', m }); try { ws.close(1000, 'x'); } catch {} };
+    if ((d.a === 'create' || d.a === 'join') && att.stage === 'new') {
+      ws.serializeAttachment({ ...att, stage: 'authing' });
+      const u = await getUser(this.env, d.token);
+      if (!u) return fail('Please log in again');
+      let R = await st.get('R'), entry, fresh = false;
+      if (d.a === 'create') {
+        if (R) { this.send(ws, { a: 'taken' }); try { ws.close(1000, 'x'); } catch {} return; }
+        entry = +d.entry; const max = +d.max;
+        if (!ENTRIES.includes(entry) || ![2, 3, 4].includes(max)) return fail('Bad room settings');
+        R = { code: att.code, entry, max, host: u.uid, status: 'lobby', created: Date.now() }; fresh = true;
+      } else {
+        if (!R || R.status !== 'lobby') return fail('Room not found');
+        entry = R.entry;
+        if (this.members().length >= R.max) return fail('Room is full');
+      }
+      if (this.members().some(m => m.a.uid === u.uid)) return fail('You are already in this room');
+      // the joining player must own the same entry coins as the host chose
+      if (!await adjust(this.env, u.uid, -entry, 'escrow', 'rm:' + att.id, 'Room entry')) return fail('Not enough coins. This room needs 🪙 ' + entry);
+      if (ws.readyState !== 1) { await adjust(this.env, u.uid, entry, 'refund', 'rm:' + att.id, 'Room left'); return; }
+      if (fresh) { await st.put('R', R); await st.setAlarm(Date.now() + ROOM_MS); }
+      ws.serializeAttachment({ ...att, stage: 'in', uid: u.uid, name: u.name, photo: u.photo, joined: Date.now(), entry });
+      this.lobbyView(R);
+      if (this.members().length >= R.max) await this.startRoom(R);
+      return;
+    }
+    if (att.stage !== 'in') return;
+    if (d.a === 'leave') { try { ws.close(1000, 'left'); } catch {} return this.rLeave(ws); }
+    if (d.a === 'start') {
+      const R = await st.get('R');
+      if (!R || R.status !== 'lobby' || att.uid !== R.host) return;
+      if (this.members().length < 2) return this.send(ws, { a: 'note', m: 'You need at least 2 players to start' });
+      return this.startRoom(R);
+    }
+  }
+  async rLeave(ws) {
+    const a = ws.deserializeAttachment() || {};
+    if (a.mode !== 'r' || a.stage !== 'in') return;
+    ws.serializeAttachment({ ...a, stage: 'left' });
+    await adjust(this.env, a.uid, a.entry, 'refund', 'rm:' + a.id, 'Room left');
+    const R = await this.state.storage.get('R');
+    if (!R || R.status !== 'lobby') return;
+    if (a.uid === R.host) return this.closeRoom(R, 'The host closed the room. Coins refunded.');
+    this.lobbyView(R);
+  }
+  async closeRoom(R, msg) {
+    for (const { ws, a } of this.members()) {
+      ws.serializeAttachment({ ...a, stage: 'closed' });
+      await adjust(this.env, a.uid, a.entry, 'refund', 'rm:' + a.id, 'Room closed');
+      this.send(ws, { a: 'closed', m: msg }); try { ws.close(1000, 'closed'); } catch {}
+    }
+    await this.state.storage.deleteAll();
+  }
+  async startRoom(R) {
+    const ms = this.members();
+    if (ms.length < 2) return;
+    for (const m of ms) m.ws.serializeAttachment({ ...m.a, stage: 'matched' }); // lock: no refund on close
+    const code = rndCode();
+    const stub = this.env.VORTEX.get(this.env.VORTEX.idFromName('g' + code));
+    let ok = false;
+    try {
+      const r = await stub.fetch('https://vx/init', { method: 'POST', body: JSON.stringify({ code, entry: R.entry, players: ms.map(m => ({ uid: m.a.uid, name: m.a.name, photo: m.a.photo })) }) });
+      ok = r.ok;
+    } catch {}
+    if (!ok) {
+      for (const m of ms) { m.ws.serializeAttachment({ ...m.a, stage: 'in' }); this.send(m.ws, { a: 'note', m: 'Could not start. Please try again.' }); }
+      return;
+    }
+    for (const m of ms) { this.send(m.ws, { a: 'matched', code }); try { m.ws.close(1000, 'matched'); } catch {} }
+    await this.state.storage.deleteAll();
+  }
+  async rAlarm() {
+    const R = await this.state.storage.get('R');
+    if (!R) return;
+    if (R.status === 'lobby') return this.closeRoom(R, 'Room expired. Coins refunded.');
+    await this.state.storage.deleteAll();
+  }
+
+  // =====================================================================
+  // GAME (2, 3 or 4 players)
+  // =====================================================================
   async gMsg(ws, att, d) {
     const st = this.state.storage;
     let G = await st.get('G');
@@ -192,13 +346,15 @@ export class VortexRoom {
       const u = await getUser(this.env, d.token), cs = String(d.cs || '');
       const pl = u && G.players.find(p => p.uid === u.uid);
       if (!pl || !/^[A-Za-z0-9]{8,64}$/.test(cs)) { this.send(ws, { a: 'err', m: 'You are not part of this game' }); try { ws.close(1000); } catch {} return; }
+      if (G.game && G.game.out.includes(pl.seat)) { this.send(ws, { a: 'err', m: 'You left this game' }); try { ws.close(1000); } catch {} return; }
       if (!pl.cs && !G.game) pl.cs = cs;
       for (const s of this.state.getWebSockets()) { if (s === ws) continue; const a = s.deserializeAttachment() || {}; if (a.mode === 'g' && a.uid === u.uid) try { s.close(1000, 'replaced'); } catch {} }
       ws.serializeAttachment({ ...att, stage: 'ok', uid: u.uid, seat: pl.seat });
       let started = false;
       if (G.status === 'live' && !G.game && G.players.every(p => p.cs)) {
         G.cs = G.players.map(p => p.cs).join(':');
-        G.game = makeGame((await hmac(G.seed, G.cs + ':first'))[0] & 1);
+        const first = (await hmac(G.seed, G.cs + ':first'))[0] % G.players.length;
+        G.game = makeGame(first, G.players.map(p => p.seat));
         started = true;
       }
       await st.put('G', G);
@@ -220,9 +376,9 @@ export class VortexRoom {
     }
     if (G.status !== 'live') return;
     if (d.a === 'leave') {
-      if (!G.game) return this.voidIt(G, 'left');
-      G.game.winner = G.game.seats.find(s => s !== seat);
-      return this.finish(G, 'forfeit', []);
+      if (!G.game) return this.voidIt(G, 'A player left before the game started. Coins refunded.');
+      if (G.game.winner != null || G.game.out.includes(seat)) return;
+      return this.drop(G, seat, 'left', []);
     }
     if (d.a !== 'roll' && d.a !== 'move') return;
     const g = G.game;
@@ -239,6 +395,19 @@ export class VortexRoom {
       ev = doMove(g, d.k);
     }
     g.miss[seat] = 0; g.seq++; armTurn(g);
+    await this.after(G, ev);
+  }
+
+  // a player leaves a running game: shown to everybody with the name, the rest keep playing
+  async drop(G, seat, why, ev) {
+    const g = G.game, pl = G.players.find(p => p.seat === seat), wasTurn = cur(g) === seat;
+    ev.push({ e: 'left', s: seat, name: pl.name, why });
+    dropSeat(g, seat);
+    await markOut(this.env, G.code, pl.uid);
+    for (const s of this.state.getWebSockets()) { const a = s.deserializeAttachment() || {}; if (a.mode === 'g' && a.uid === pl.uid) try { s.close(1000, 'left'); } catch {} }
+    g.seq++;
+    if (g.winner != null) return this.finish(G, why === 'left' ? 'forfeit' : 'timeout', ev);
+    if (wasTurn) armTurn(g);
     await this.after(G, ev);
   }
 
@@ -272,12 +441,12 @@ export class VortexRoom {
     await this.state.storage.setAlarm(Date.now() + 600000);
   }
 
-  // a player ran out of time: auto-play, and forfeit after 3 missed turns in a row
+  // a player ran out of time: auto-play, and remove them after 3 missed turns in a row
   async timeout(G) {
     const g = G.game, seat = cur(g);
     g.miss[seat] = (g.miss[seat] || 0) + 1;
     const ev = [{ e: 'miss', s: seat, count: g.miss[seat] }];
-    if (g.miss[seat] >= 3) { g.winner = g.seats.find(s => s !== seat); return this.finish(G, 'timeout', ev); }
+    if (g.miss[seat] >= 3) return this.drop(G, seat, 'timeout', ev);
     if (g.phase === 'roll') {
       const v = await rollAt(G.seed, G.cs, G.rolls.length);
       G.rolls.push(v); ev.push(...doRoll(g, v));
@@ -291,25 +460,11 @@ export class VortexRoom {
   }
 
   async alarm() {
-    // queue: cancel searches that waited too long, then try matching again
-    const sockets = this.state.getWebSockets();
-    if (sockets.some(s => (s.deserializeAttachment() || {}).mode === 'q') || !(await this.state.storage.get('G'))) {
-      let left = 0;
-      for (const ws of sockets) {
-        const a = ws.deserializeAttachment() || {};
-        if (a.mode !== 'q' || a.stage !== 'wait') continue;
-        if (Date.now() - a.joined >= QUEUE_MS) {
-          ws.serializeAttachment({ ...a, stage: 'timeout' });
-          await adjust(this.env, a.uid, a.entry, 'refund', 'q:' + a.id, 'No opponent found');
-          this.send(ws, { a: 'timeout' }); try { ws.close(1000, 'timeout'); } catch {}
-        } else left++;
-      }
-      await this.match();
-      if (left) await this.state.storage.setAlarm(Date.now() + 5000);
-      return;
-    }
+    const st = this.state.storage;
+    if (await st.get('R')) return this.run(() => this.rAlarm());
+    if (!(await st.get('G'))) return this.qAlarm();
     return this.run(async () => {
-      const st = this.state.storage, G = await st.get('G');
+      const G = await st.get('G');
       if (!G) return;
       if (G.status === 'done' && !G.settled) {
         const r = await settle(this.env, G, G.players.find(p => p.seat === G.game.winner).uid, G.end.reason);
