@@ -2,7 +2,9 @@
 (function () {
 'use strict';
 const WA = '9779868506386', PACKS = [100, 200, 300, 500, 1000], ENTRIES = [10, 20, 30, 40, 50, 100, 200, 300, 500, 1000];
+const AL = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const Q = s => document.querySelector(s), E = s => esc(String(s == null ? '' : s));
+const prize = (c, n) => Math.floor(c * n * 90 / 100);
 // ---------- HB Ludo board data (same as the original game) ----------
 const C = ['#ef3b3b', '#2fb84a', '#f7c815', '#2b86e8'], D = ['#8e1414', '#0f6a22', '#a07a00', '#0d4a99'], CN = ['Red', 'Green', 'Yellow', 'Blue'];
 const T = "1,6 2,6 3,6 4,6 5,6 6,5 6,4 6,3 6,2 6,1 6,0 7,0 8,0 8,1 8,2 8,3 8,4 8,5 9,6 10,6 11,6 12,6 13,6 14,6 14,7 14,8 13,8 12,8 11,8 10,8 9,8 8,9 8,10 8,11 8,12 8,13 8,14 7,14 6,14 6,13 6,12 6,11 6,10 6,9 5,8 4,8 3,8 2,8 1,8 0,8 0,7 0,6".split(' ').map(p => p.split(',').map(Number));
@@ -12,7 +14,7 @@ const abs = (s, p) => (ST[s] + p) % 52, cur = g => g.seats[g.turn];
 const mv = (g, s) => [0, 1, 2, 3].filter(k => { const p = g.t[s][k]; return p < 0 ? g.roll == 6 : p + g.roll <= 56; });
 const EMO = ['😀', '😂', '😎', '😡', '😭', '👍', '🔥', '🎉'], MSG = ['Hello!', 'Good luck!', 'Nice move!', 'Well played!', 'Hurry up!', 'Oops!', 'Thanks!', 'Good game!'];
 const TURN = 15000;
-let me = null, authP = null, V = { off: 0, busy: false, err: '', mov: [], t: [[-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1]], names: [], players: [] };
+let me = null, authP = null, V = { off: 0, busy: false, err: '', mov: [], rn: 2, t: [[-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1]], names: [], players: [] };
 
 // ---------- styles + home button ----------
 const css = document.createElement('style');
@@ -27,19 +29,69 @@ css.textContent = `
 .vxuid{font-size:22px;letter-spacing:3px;color:#0ef;user-select:all}
 .vxcp{border:1px solid #0ef;background:transparent;color:#0ef;border-radius:10px;padding:5px 10px;font-size:13px}
 .vxg2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
-.vxe{border:2px solid #8b5cff;border-radius:16px;background:#150a3a;color:#fff;padding:12px 6px;font-size:20px;font-weight:700;box-shadow:0 0 12px rgba(139,92,255,.5)}
+.vxe{border:2px solid #8b5cff;border-radius:16px;background:#150a3a;color:#fff;padding:12px 6px;font-size:20px;font-weight:700;box-shadow:0 0 12px rgba(139,92,255,.5);animation:vxin .45s both}
 .vxe small{display:block;font-size:12px;color:#ffd45a;font-weight:500}.vxe:disabled{opacity:.35;box-shadow:none}.vxe:active{transform:scale(.97)}
+.vxg2 .vxe:nth-child(2){animation-delay:.04s}.vxg2 .vxe:nth-child(3){animation-delay:.08s}.vxg2 .vxe:nth-child(4){animation-delay:.12s}.vxg2 .vxe:nth-child(5){animation-delay:.16s}.vxg2 .vxe:nth-child(6){animation-delay:.2s}
 .vxs{width:100%;padding:11px;border-radius:13px;border:2px solid #0ef;background:#0d0626;color:#fff;font-size:16px}
 .vxrow{display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid #0ef3;font-size:13px;text-align:left;align-items:center}
 .vxrow small{color:#aaa}.vxlist{width:100%;text-align:left}
 .vxspin{width:54px;height:54px;border-radius:50%;border:5px solid #ffffff22;border-top-color:#8b5cff;animation:vxr 1s linear infinite;margin:10px auto}
 @keyframes vxr{to{transform:rotate(360deg)}}
+@keyframes vxin{from{opacity:0;transform:translateY(16px) scale(.96)}}
+/* ---- mode cards ---- */
+.vxmodes{display:flex;flex-direction:column;gap:14px;width:100%}
+.vxmode{position:relative;overflow:hidden;display:grid;grid-template-columns:66px 1fr;align-items:center;gap:2px 14px;text-align:left;padding:18px 16px;border-radius:24px;border:2px solid var(--c);color:#fff;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 0 24px var(--g),inset 0 0 30px rgba(255,255,255,.04);animation:vxin .5s both;transition:transform .15s}
+.vxmode:nth-child(2){animation-delay:.1s}.vxmode:active{transform:scale(.97)}
+.vxmode i{grid-row:span 2;font-style:normal;font-size:38px;display:grid;place-items:center;width:66px;height:66px;border-radius:20px;background:rgba(255,255,255,.12);box-shadow:inset 0 0 14px rgba(255,255,255,.12)}
+.vxmode b{font-size:21px;letter-spacing:.3px}.vxmode small{color:#eadfff;font-size:13px;opacity:.85}
+.vxmode::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.18),transparent);transform:skewX(-20deg);animation:vxsh 3.6s infinite}
+@keyframes vxsh{0%,55%{left:-60%}100%{left:130%}}
+.m1{--c:#ff3fa4;--a:#58105f;--b:#1c0640;--g:rgba(255,63,164,.4)}
+.m2{--c:#18e0ff;--a:#064a66;--b:#0a1240;--g:rgba(24,224,255,.4)}
+.m3{--c:#8b5cff;--a:#3a1a8f;--b:#12073a;--g:rgba(139,92,255,.45)}
+/* ---- player count picker ---- */
+.vxseg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+.vxseg button{border:2px solid #8b5cff66;background:#120a34;color:#cbbcff;border-radius:16px;padding:10px 4px;font-size:15px;font-weight:700;transition:all .2s}
+.vxseg button b{display:block;font-size:24px;color:#fff}
+.vxseg button.on{border-color:#ff3fa4;background:linear-gradient(160deg,#5a1060,#25083f);color:#fff;box-shadow:0 0 16px rgba(255,63,164,.55);transform:translateY(-2px)}
+/* ---- join code ---- */
+.vxjoin{display:flex;gap:8px;justify-content:center;align-items:center}
+.vxjoin b{font-size:34px;letter-spacing:4px;color:#ff7ac6;text-shadow:0 0 14px #ff3fa4}
+.vxjoin input{width:140px;text-align:center;font-size:34px;font-weight:700;letter-spacing:6px;text-transform:uppercase;border:2px solid #0ef;background:#0d0626;color:#fff;border-radius:16px;padding:8px 4px;box-shadow:0 0 14px rgba(0,238,255,.4)}
+/* ---- lobby ---- */
+.vxcd{display:flex;gap:7px;justify-content:center;margin:6px 0}
+.vxcd span{width:46px;height:58px;display:grid;place-items:center;font-size:30px;font-weight:700;border-radius:14px;background:#0d0626;border:2px solid #8b5cff;color:#fff;box-shadow:0 0 12px rgba(139,92,255,.55);animation:vxin .5s both}
+.vxcd span.f{border-color:#ff3fa4;color:#ff7ac6;box-shadow:0 0 12px rgba(255,63,164,.55)}
+.vxcd span:nth-child(2){animation-delay:.05s}.vxcd span:nth-child(3){animation-delay:.1s}.vxcd span:nth-child(4){animation-delay:.15s}.vxcd span:nth-child(5){animation-delay:.2s}.vxcd span:nth-child(6){animation-delay:.25s}
+.vxslots{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.vxslot{position:relative;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border-radius:20px;border:2px dashed #8b5cff55;background:rgba(18,8,52,.6);color:#aaa;padding:8px;overflow:hidden}
+.vxslot.on{border:2px solid #2dff88;background:linear-gradient(160deg,#0b3a26,#0d0b30);color:#fff;box-shadow:0 0 16px rgba(45,255,136,.4);animation:vxpop .4s both}
+@keyframes vxpop{from{transform:scale(.8);opacity:0}}
+.vxslot .av{width:46px;height:46px;font-size:22px;border-radius:50%}
+.vxslot b{font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vxslot em{position:absolute;top:6px;right:6px;font-style:normal;font-size:9px;font-weight:700;background:#ffd45a;color:#3a2600;padding:2px 6px;border-radius:7px}
+.vxslot small{font-size:11px;color:#9ff}
+.vxdots{display:flex;gap:5px}.vxdots i{width:8px;height:8px;border-radius:50%;background:#8b5cff;animation:vxdt 1.2s infinite}
+.vxdots i:nth-child(2){animation-delay:.2s}.vxdots i:nth-child(3){animation-delay:.4s}
+@keyframes vxdt{0%,80%,100%{opacity:.25;transform:scale(.7)}40%{opacity:1;transform:scale(1.1)}}
+/* ---- searching ---- */
+.vxradar{position:relative;width:160px;height:160px;margin:8px auto}
+.vxradar i{position:absolute;inset:0;border-radius:50%;border:2px solid #18e0ff;opacity:0;animation:vxrd 2.4s infinite}
+.vxradar i:nth-child(2){animation-delay:.8s}.vxradar i:nth-child(3){animation-delay:1.6s}
+.vxradar b{position:absolute;inset:55px;border-radius:50%;background:radial-gradient(circle,#fff,#18e0ff 70%);box-shadow:0 0 26px #18e0ff}
+@keyframes vxrd{0%{transform:scale(.3);opacity:.9}100%{transform:scale(1);opacity:0}}
+.vxq4{display:flex;gap:10px;justify-content:center;margin:6px 0}
+.vxq4 span{width:46px;height:46px;border-radius:50%;border:2px dashed #8b5cff66;display:grid;place-items:center;font-size:20px;transition:all .3s}
+.vxq4 span.on{border:2px solid #2dff88;background:#0a3a22;box-shadow:0 0 14px #2dff88;transform:scale(1.08)}
+.vxcount{font-size:46px;font-weight:700;color:#ffd45a;text-shadow:0 0 14px #ffb800;line-height:1}
+/* ---- game ---- */
 #vxg{gap:10px;background:radial-gradient(circle at 0 20%,rgba(255,0,170,.25),transparent 40%),radial-gradient(circle at 100% 80%,rgba(0,229,255,.25),transparent 40%),repeating-linear-gradient(0deg,rgba(0,229,255,.07) 0 1px,transparent 1px 34px),repeating-linear-gradient(90deg,rgba(255,0,170,.07) 0 1px,transparent 1px 34px),#080316}
 #vxg::before{content:"";position:absolute;inset:6px;border:2px solid #0ef;border-radius:22px;box-shadow:0 0 14px #0ef,inset 0 0 22px rgba(255,0,170,.45);pointer-events:none}
 #vxg>.row,#vxg>.vxpods,#vxg>#vxcv,#vxg>#vxinfo,#vxg>.vxq{position:relative}
 .vxpods{width:380px;display:flex;justify-content:space-between;flex:none}
-.vxpod{position:relative;display:flex;align-items:center;gap:8px;width:186px;height:72px;padding:4px 8px 4px 4px;border-radius:20px;border:2px solid var(--n);background:rgba(8,3,24,.85);transition:box-shadow .3s}
+.vxpod{position:relative;display:flex;align-items:center;gap:8px;width:186px;height:72px;padding:4px 8px 4px 4px;border-radius:20px;border:2px solid var(--n);background:rgba(8,3,24,.85);transition:box-shadow .3s,opacity .4s}
 .vxpod.r{flex-direction:row-reverse;text-align:right}.vxpod.on{box-shadow:0 0 18px var(--n),inset 0 0 18px var(--n)}
+.vxpod.lft{opacity:.32;filter:grayscale(1)}
 .vxpod .meta{flex:1;font-size:13px;line-height:1.3;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vxpod .meta small{display:block;font-size:10px;color:#ccd}
 .vxpod .nm{display:flex;align-items:center;gap:5px;min-width:0}.vxpod.r .nm{flex-direction:row-reverse}
@@ -95,23 +147,18 @@ function hiss(t0, dur, vol, f0, f1, q, type) {
   s.connect(fl); fl.connect(g); g.connect(mst); s.start(t0, Math.random() * .3, dur + .02);
 }
 const S = {
-  // dice: wooden rattle, then a soft landing knock
   dice: t => { for (let j = 0; j < 9; j++) { const tt = t + j * .052 + j * j * .002; hiss(tt, .035, .1, 1800 + Math.random() * 1800, 1200, 3); if (j % 2 == 0) tone(210 + Math.random() * 60, 120, tt, .04, 'triangle', .05); } tone(190, 80, t + .56, .12, 'sine', .14); hiss(t + .56, .06, .08, 900, 500, 2); },
-  // token leaves the base: rising pop + sparkle
   open: t => { tone(300, 620, t, .14, 'sine', .12); tone(900, 1400, t + .07, .12, 'sine', .06); hiss(t, .05, .05, 2500, 2500, 2); },
-  // each step: soft wooden tick
   step: (t, i) => { const p = 520 + (i || 0) * 18; tone(p, p * .8, t, .05, 'triangle', .07); hiss(t, .02, .04, 2200, 2200, 2); },
-  // star / safe square: little twinkle
   safe: t => { [1319, 1568, 2093].forEach((f, j) => tone(f, f, t + j * .085, .2, 'sine', .07)); tone(2093, 2093, t + .32, .22, 'sine', .035); },
-  // capture: clear whoosh + falling sweep + thump
   kill: t => { hiss(t, .4, .12, 3500, 300, 1.2); tone(480, 70, t, .38, 'sawtooth', .08); tone(110, 50, t, .18, 'sine', .16); },
-  // token reaches home: short fanfare
   home: t => { [523, 659, 784, 1047].forEach((f, j) => tone(f, f, t + j * .09, .16, 'triangle', .08)); [1047, 1319, 1568].forEach(f => tone(f, f, t + .4, .5, 'sine', .06)); hiss(t + .4, .3, .03, 6000, 6000, 3); },
   turn: t => { tone(988, 1319, t, .14, 'sine', .06); tone(1319, 1319, t + .1, .16, 'sine', .05); },
   win: t => { [523, 659, 784, 1047, 1319].forEach((f, j) => tone(f, f, t + j * .1, .22, 'triangle', .08)); tone(1047, 1047, t + .55, .6, 'sine', .07); },
   lose: t => { [392, 330, 262].forEach((f, j) => tone(f, f * .97, t + j * .16, .25, 'sine', .07)); },
   chatin: t => tone(520, 700, t, .15, 'sine', .05),
   chatout: t => tone(660, 880, t, .15, 'sine', .05),
+  join: t => { tone(660, 990, t, .12, 'sine', .07); tone(990, 1320, t + .08, .14, 'sine', .05); },
 };
 function sfx(n, i) { if (!actx()) return; try { S[n] && S[n](ac.currentTime, i); } catch {} }
 
@@ -164,7 +211,7 @@ vx.open = async function () {
 };
 function hub() {
   Q('#vx').innerHTML = `<div class="row"><button class="ib" onclick="show('home')">←</button><div class="vxh"><b>VORTEX</b><small>ZONE</small></div><em class="vxon">ONLINE</em></div>
-<div class="card"><b style="color:#c9b3ff">WELCOME TO VORTEX ZONE</b><small>1v1 Ludo with coins. Every dice roll is provably fair.</small></div>
+<div class="card"><b style="color:#c9b3ff">WELCOME TO VORTEX ZONE</b><small>Ludo with coins · 2 to 4 players. Every dice roll is provably fair.</small></div>
 ${me ? `<div class="card"><small>YOUR BALANCE</small><div class="vxbal">🪙 ${E(me.balance)}</div><div class="row" style="justify-content:center"><small>Wallet UID</small><b class="vxuid">${E(me.uid)}</b><button class="vxcp" onclick="vx.copy('${E(me.uid)}')">Copy</button></div></div>` : V.err ? `<div class="card"><b style="color:#ff5577">⚠️ Could not load your wallet</b><small>${E(V.err)}</small><button class="btn" onclick="vx.open()">Retry</button></div>` : '<div class="card"><small>Log in to see your wallet and coins.</small><button class="btn" onclick="vx.login()">G&nbsp; Continue with Google</button></div>'}
 ${me && me.active ? '<button class="big" style="border-color:#2dff88" onclick="vx.resume()">▶ Resume your game</button>' : ''}
 <button class="big" onclick="vx.get()">🪙 Get Coin</button>
@@ -253,27 +300,139 @@ function showVerify(r, hash) {
   openM(`<h2>${ok ? '✅ This game was fair' : '❌ Check failed'}</h2><p>Seed hash ${r.hashOk ? 'matches' : 'does NOT match'} the one shown before the game.</p><p>${r.n - r.bad} of ${r.n} dice rolls re-calculated correctly.</p><small style="word-break:break-all">Hash: ${E(hash)}</small><button class="btn" onclick="closeM()">Close</button>`);
 }
 
-// ---------- play: choose entry, find a match ----------
+// =====================================================================
+// PLAY: Friends room or Online match
+// =====================================================================
 vx.play = function () {
   if (!need()) return;
   V.view = 'sub';
-  Q('#vx').innerHTML = hdr('Play Game', 'vx.open()') + `<div class="card"><small>Balance: 🪙 ${E(me.balance)} · 1v1 · winner gets 90% of the pot</small></div><div class="vxg2">${ENTRIES.map(c => `<button class="vxe" ${me.balance < c ? 'disabled' : ''} onclick="vx.search(${c})">🪙 ${c}<small>Win ${Math.floor(c * 18 / 10)}</small></button>`).join('')}</div>${me.balance < 10 ? '<div class="card"><small>You need coins to play.</small><button class="btn" onclick="vx.get()">Get Coin</button></div>' : ''}`;
+  Q('#vx').innerHTML = hdr('Play Game', 'vx.open()') +
+    `<div class="card"><small>Balance: 🪙 ${E(me.balance)} · winner takes 90% of the pot</small></div>
+<div class="vxmodes">
+<button class="vxmode m1" onclick="vx.friends()"><i>🏠</i><b>Play with Friends</b><small>Private room · 2, 3 or 4 players</small></button>
+<button class="vxmode m2" onclick="vx.online()"><i>🌐</i><b>Online Match</b><small>Quick matchmaking · 2 to 4 players</small></button>
+</div>${me.balance < 10 ? '<div class="card"><small>You need coins to play.</small><button class="btn" onclick="vx.get()">Get Coin</button></div>' : ''}`;
+};
+
+// ---------- friends: create / join ----------
+vx.friends = function () {
+  if (!need()) return;
+  V.view = 'sub';
+  Q('#vx').innerHTML = hdr('Play with Friends', 'vx.play()') +
+    `<div class="vxmodes">
+<button class="vxmode m1" onclick="vx.rcreate()"><i>➕</i><b>Create Room</b><small>Pick players and coins, share the code</small></button>
+<button class="vxmode m3" onclick="vx.rjoin()"><i>🔑</i><b>Join Room</b><small>Enter your friend's room code</small></button>
+</div>`;
+};
+vx.rn = n => { V.rn = n; vx.rcreate(); };
+vx.rcreate = function () {
+  if (!need()) return;
+  V.view = 'sub';
+  const n = V.rn;
+  Q('#vx').innerHTML = hdr('Create Room', 'vx.friends()') +
+    `<div class="card"><small>HOW MANY PLAYERS?</small><div class="vxseg">${[2, 3, 4].map(k => `<button class="${k === n ? 'on' : ''}" onclick="vx.rn(${k})"><b>${k}</b>players</button>`).join('')}</div></div>
+<div class="card"><small>Balance: 🪙 ${E(me.balance)} · every player pays the same entry, so your friends need the same coins to join</small></div>
+<div class="vxg2">${ENTRIES.map(c => `<button class="vxe" ${me.balance < c ? 'disabled' : ''} onclick="vx.rmake(${c})">🪙 ${c}<small>Win ${prize(c, n)}</small></button>`).join('')}</div>`;
+};
+vx.rmake = function (c) {
+  if (!need()) return;
+  if (me.balance < c) return toast('Not enough coins');
+  roomConnect(newCode(), { a: 'create', entry: c, max: V.rn }, 0);
+};
+vx.rjoin = function () {
+  if (!need()) return;
+  V.view = 'sub';
+  Q('#vx').innerHTML = hdr('Join Room', 'vx.friends()') +
+    `<div class="card"><small>ENTER THE ROOM CODE</small><div class="vxjoin"><b>FGN</b><input id="vjc" maxlength="3" autocomplete="off" autocapitalize="characters" placeholder="•••" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"></div><small>The room's entry coins are taken from your wallet when you join.</small><button class="btn" onclick="vx.rgo()">Join Room</button></div>`;
+  setTimeout(() => { const i = Q('#vjc'); if (i) i.focus(); }, 80);
+};
+vx.rgo = function () {
+  const s = (Q('#vjc') ? Q('#vjc').value : '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (s.length !== 3) return toast('Enter the 3 characters after FGN');
+  roomConnect('FGN' + s, { a: 'join' }, 0);
+};
+const newCode = () => 'FGN' + Array.from(crypto.getRandomValues(new Uint8Array(3)), x => AL[x % AL.length]).join('');
+
+async function roomConnect(code, first, tries) {
+  const t = await token(); if (!t) return;
+  V.view = 'lobby';
+  Q('#vx').innerHTML = hdr('Room', 'vx.roomLeave()') + '<div class="card"><div class="vxspin"></div><small>Connecting…</small></div>';
+  const ws = new WebSocket(wsUrl('/vortex/ws/room/' + code)); V.rm = ws; V.lobbyN = 0;
+  ws.onopen = () => ws.send(JSON.stringify({ ...first, token: t }));
+  ws.onmessage = e => {
+    if (V.rm !== ws) return;
+    const d = JSON.parse(e.data);
+    if (d.a === 'lobby') lobby(d);
+    else if (d.a === 'taken') { V.rm = null; try { ws.close(); } catch {} if (tries < 6) roomConnect(newCode(), first, tries + 1); else { toast('Could not create a room. Try again.'); vx.friends(); } }
+    else if (d.a === 'matched') { V.rm = null; startGame(d.code); }
+    else if (d.a === 'note') toast(d.m);
+    else if (d.a === 'err') { V.rm = null; toast(d.m); first.a === 'join' ? vx.rjoin() : vx.friends(); }
+    else if (d.a === 'closed') { V.rm = null; toast(d.m); me = null; vx.open(); }
+  };
+  ws.onclose = () => { if (V.rm === ws) { V.rm = null; toast('Disconnected from the room'); me = null; vx.open(); } };
+}
+function lobby(d) {
+  V.view = 'lobby'; V.rmInfo = d;
+  const host = d.host === d.you, n = d.players.length, ready = n >= 2;
+  if (n > V.lobbyN && V.lobbyN) sfx('join');
+  V.lobbyN = n;
+  const slots = Array.from({ length: d.max }, (_, i) => {
+    const p = d.players[i];
+    return p ? `<div class="vxslot on">${av(p)}<b>${E(p.name)}</b>${p.uid === d.host ? '<em>HOST</em>' : ''}<small>${p.uid === d.you ? 'You' : 'Ready'}</small></div>`
+      : '<div class="vxslot"><span class="vxdots"><i></i><i></i><i></i></span><small style="color:#aaa">Waiting…</small></div>';
+  }).join('');
+  Q('#vx').innerHTML = hdr('Room', 'vx.roomLeave()') +
+    `<div class="card"><small>ROOM CODE · share with your friends</small><div class="vxcd">${d.code.split('').map((c, i) => `<span class="${i < 3 ? 'f' : ''}">${E(c)}</span>`).join('')}</div><div class="row" style="justify-content:center"><button class="vxcp" onclick="vx.copy('${E(d.code)}')">Copy</button><button class="vxcp" onclick="vx.rshare()">Share</button></div></div>
+<div class="card"><small>Entry 🪙 ${d.entry} each · ${n}/${d.max} players</small><b style="color:#ffd45a;font-size:20px">Winner gets 🪙 ${prize(d.entry, n)}</b></div>
+<div class="vxslots">${slots}</div>
+${host ? `<button class="big" style="${ready ? 'border-color:#2dff88' : 'opacity:.45'}" ${ready ? '' : 'disabled'} onclick="vx.rstart()">▶ Start Game</button><small>${d.max === n ? 'Room is full, starting…' : ready ? 'You can start now, or wait for more players.' : 'Waiting for at least one friend to join.'}</small>` : '<div class="card"><div class="vxdots" style="justify-content:center"><i></i><i></i><i></i></div><small>Waiting for the host to start…</small></div>'}
+<button class="btn" onclick="vx.roomLeave()">Leave Room</button>`;
+}
+vx.rstart = () => { if (V.rm && V.rm.readyState === 1) V.rm.send('{"a":"start"}'); };
+vx.rshare = () => { const c = V.rmInfo && V.rmInfo.code, t = 'Join my HB Ludo room on Vortex Zone! Room code: ' + c; if (navigator.share) navigator.share({ text: t }).catch(() => {}); else vx.copy(c); };
+vx.roomLeave = function () {
+  const ws = V.rm; V.rm = null;
+  if (ws) { try { ws.send('{"a":"leave"}'); setTimeout(() => ws.close(), 300); } catch {} }
+  me = null; setTimeout(vx.open, 350);
+};
+
+// ---------- online matchmaking ----------
+vx.online = function () {
+  if (!need()) return;
+  V.view = 'sub';
+  Q('#vx').innerHTML = hdr('Online Match', 'vx.play()') +
+    `<div class="card"><small>Balance: 🪙 ${E(me.balance)} · we find 2 to 4 players with the same entry · starts when 4 are found or after 30 seconds</small></div>
+<div class="vxg2">${ENTRIES.map(c => `<button class="vxe" ${me.balance < c ? 'disabled' : ''} onclick="vx.search(${c})">🪙 ${c}<small>Win ${prize(c, 2)}–${prize(c, 4)}</small></button>`).join('')}</div>${me.balance < 10 ? '<div class="card"><small>You need coins to play.</small><button class="btn" onclick="vx.get()">Get Coin</button></div>' : ''}`;
 };
 vx.search = async function (entry) {
   const t = await token(); if (!t) return;
-  V.view = 'sub';
-  Q('#vx').innerHTML = hdr('Finding opponent', 'vx.cancel()') + `<div class="card"><div class="vxspin"></div><b>Searching… Entry 🪙 ${entry}</b><small>Your entry is held safely and refunded if no opponent is found.</small><button class="btn" onclick="vx.cancel()">Cancel</button></div>`;
+  V.view = 'search'; V.qi = null;
+  Q('#vx').innerHTML = hdr('Finding players', 'vx.cancel()') +
+    `<div class="card"><div class="vxradar"><i></i><i></i><i></i><b></b></div><b>Searching… Entry 🪙 ${entry}</b>
+<div class="vxq4" id="vxfound">${[0, 1, 2, 3].map(() => '<span></span>').join('')}</div>
+<div class="vxcount" id="vxcnt">30</div><small id="vxcm">Game starts when 4 players are found</small>
+<small>Your entry is held safely and refunded if the search is cancelled.</small><button class="btn" onclick="vx.cancel()">Cancel</button></div>`;
   const ws = new WebSocket(wsUrl('/vortex/ws/queue/' + entry)); V.q = ws;
+  clearInterval(V.qt); V.qt = setInterval(qTick, 250);
   ws.onopen = () => ws.send(JSON.stringify({ a: 'auth', token: t }));
   ws.onmessage = e => {
     const d = JSON.parse(e.data);
-    if (d.a === 'matched') { V.q = null; startGame(d.code); }
-    else if (d.a === 'err') { V.q = null; toast(d.m); vx.open(); }
-    else if (d.a === 'timeout') { V.q = null; toast('No opponent found. Coins refunded.'); vx.open(); }
+    if (d.a === 'q') { const n0 = V.qi ? V.qi.n : 0; V.qi = { n: d.n, since: d.since, win: d.win, off: d.serverNow - Date.now() }; if (d.n > n0 && n0) sfx('join'); qTick(); }
+    else if (d.a === 'matched') { V.q = null; clearInterval(V.qt); startGame(d.code); }
+    else if (d.a === 'err') { V.q = null; clearInterval(V.qt); toast(d.m); me = null; vx.open(); }
+    else if (d.a === 'timeout') { V.q = null; clearInterval(V.qt); toast('Not enough players found. Coins refunded.'); me = null; vx.open(); }
   };
-  ws.onclose = () => { if (V.q === ws) { V.q = null; vx.open(); } };
+  ws.onclose = () => { if (V.q === ws) { V.q = null; clearInterval(V.qt); me = null; vx.open(); } };
 };
-vx.cancel = function () { const ws = V.q; V.q = null; if (ws) { try { ws.send('{"a":"cancel"}'); setTimeout(() => ws.close(), 300); } catch {} } setTimeout(vx.open, 350); };
+function qTick() {
+  const c = Q('#vxcnt'); if (!c) { clearInterval(V.qt); return; }
+  const i = V.qi; if (!i) return;
+  const left = Math.max(0, i.since + i.win - (Date.now() + i.off)), s = Math.ceil(left / 1000);
+  Array.from(Q('#vxfound').children).forEach((el, k) => { el.className = k < i.n ? 'on' : ''; el.textContent = k < i.n ? '👤' : ''; });
+  c.textContent = left > 0 ? s : '…';
+  Q('#vxcm').textContent = i.n >= 4 ? 'Starting…' : left > 0 ? (i.n + ' player' + (i.n > 1 ? 's' : '') + ' found · starts when 4 join or the timer ends') : (i.n >= 2 ? 'Starting…' : 'Waiting for more players…');
+}
+vx.cancel = function () { clearInterval(V.qt); const ws = V.q; V.q = null; if (ws) { try { ws.send('{"a":"cancel"}'); setTimeout(() => ws.close(), 300); } catch {} } me = null; setTimeout(vx.open, 350); };
 vx.resume = () => startGame(me.active);
 
 // ---------- board (HB Ludo original) ----------
@@ -331,8 +490,9 @@ function along(an, t, a, b) {
   const v = u * u * (3 - 2 * u); return [an.from[0] + (a - an.from[0]) * v, an.from[1] + (b - an.from[1]) * v, Math.sin(u * Math.PI) * .34];
 }
 const mineNow = () => { const g = V.g; return !!g && g.winner == null && cur(g) === V.seat; };
+const isOut = (g, s) => !!g && (g.out || []).includes(s);
 function draw(x, t) {
-  const g = V.g, W = 900, s = W / 15, seats = g ? g.seats : (V.players.length ? V.players.map(p => p.seat) : [0, 2]);
+  const g = V.g, W = 900, s = W / 15, seats = g ? g.seats.filter(i => !isOut(g, i)) : (V.players.length ? V.players.map(p => p.seat) : [0, 2]);
   x.clearRect(0, 0, W, W); x.drawImage(base, 0, 0);
   x.textBaseline = 'middle'; x.textAlign = 'center';
   for (const i of seats) {
@@ -422,6 +582,7 @@ async function playEvents(evs) {
     if (e.e === 'roll') await rollAnim(e.s, e.v);
     else if (e.e === 'move') await moveAnim(e);
     else if (e.e === 'miss' && e.s === V.seat) toast('Time out: auto move played');
+    else if (e.e === 'left' && e.s !== V.seat) { toast(E(e.name) + ' left the game'); sfx('lose'); }
   }
 }
 
@@ -436,7 +597,7 @@ function startGame(code) {
 function buildGame() {
   const pod = (s, r) => `<div class="vxpod ${r ? 'r' : ''}" id="vxp${s}" style="--n:${C[s]};visibility:hidden"><div class="slot"><div class="die" id="vxd${s}" onclick="vx.roll(${s})"></div></div><div class="meta" id="vxm${s}">…</div><i class="vxtm" id="vxtm${s}"></i></div>`;
   Q('#vxg').innerHTML = `<div class="row" style="justify-content:space-between"><button class="ib" onclick="vx.leave()">✕</button><small id="vxfair" style="color:#9ff;font-size:11px"></small></div>
-<div class="vxpods">${pod(0, 0)}${pod(1, 1)}</div><canvas id="vxcv" width="900" height="900"></canvas><div class="vxpods">${pod(3, 0)}${pod(2, 1)}</div><div id="vxinfo">Waiting for opponent…</div><button class="vxq" onclick="vx.qm()">💬 Quick Message</button>`;
+<div class="vxpods">${pod(0, 0)}${pod(1, 1)}</div><canvas id="vxcv" width="900" height="900"></canvas><div class="vxpods">${pod(3, 0)}${pod(2, 1)}</div><div id="vxinfo">Waiting for players…</div><button class="vxq" onclick="vx.qm()">💬 Quick Message</button>`;
   [0, 1, 2, 3].forEach(s => setDie(s, 6));
   board(900); V.x = Q('#vxcv').getContext('2d');
   Q('#vxcv').onclick = e => {
@@ -465,9 +626,9 @@ async function onMsg(d) {
     d.players.forEach(p => {
       V.names[p.seat] = p.name;
       const pe = Q('#vxp' + p.seat); if (pe) pe.style.visibility = 'visible';
-      Q('#vxm' + p.seat).innerHTML = `<div class="nm">${av(p)}<span>${E(p.name)}</span></div><small>${p.seat === V.seat ? 'You' : 'Opponent'}</small>`;
+      Q('#vxm' + p.seat).innerHTML = `<div class="nm">${av(p)}<span>${E(p.name)}</span></div><small>${p.seat === V.seat ? 'You' : 'Player'}</small>`;
     });
-    Q('#vxfair').textContent = 'Hash ' + d.hash.slice(0, 10) + '…  Entry ' + d.entry + ' · Win ' + Math.floor(d.entry * 18 / 10);
+    Q('#vxfair').textContent = 'Hash ' + d.hash.slice(0, 10) + '…  Entry ' + d.entry + ' · Win ' + prize(d.entry, d.players.length);
     V.hash = d.hash;
     if (d.status === 'void') { toast('Game cancelled. Coins refunded.'); return vx.done(); }
     if (d.g) { V.g = d.g; V.t = d.g.t.map(a => a.slice()); V.off = d.serverNow - Date.now(); if (d.g.rolled) setDie(cur(d.g), d.g.roll); }
@@ -476,36 +637,40 @@ async function onMsg(d) {
   }
   if (d.a === 'state') {
     V.busy = true; ui();
-    if (document.hidden) { for (const e of d.ev || []) if (e.e === 'roll') setDie(e.s, e.v); }
+    if (document.hidden) { for (const e of d.ev || []) { if (e.e === 'roll') setDie(e.s, e.v); else if (e.e === 'left' && e.s !== V.seat) toast(E(e.name) + ' left the game'); } }
     else await playEvents(d.ev || []);
     V.g = d.g; V.t = d.g.t.map(a => a.slice()); V.off = d.serverNow - Date.now(); V.busy = false;
     return ui();
   }
   if (d.a === 'chat') return bubble(d.seat, d.k == 'e' ? EMO[d.i] : MSG[d.i], true);
   if (d.a === 'end') { await sleep(600); return showEnd(d); }
-  if (d.a === 'void') { toast('Game cancelled. Coins refunded.'); return vx.done(); }
+  if (d.a === 'void') { toast(d.why || 'Game cancelled. Coins refunded.'); return vx.done(); }
   if (d.a === 'err') { toast(d.m); return vx.done(); }
 }
 function ui() {
   const g = V.g, info = Q('#vxinfo'); if (!info) return;
-  if (!g) { info.textContent = 'Waiting for opponent…'; return; }
+  if (!g) { info.textContent = 'Waiting for players…'; return; }
   const cs = cur(g), mine = cs === V.seat && g.winner == null;
   for (const s of g.seats) {
     const p = Q('#vxp' + s), d = Q('#vxd' + s); if (!p || !d) continue;
-    p.classList.toggle('on', s === cs && g.winner == null);
-    d.style.opacity = s === cs ? 1 : .45;
-    if (!d.classList.contains('spin')) d.classList.toggle('me', mine && s === V.seat && !g.rolled && !V.busy);
+    const out = isOut(g, s);
+    p.classList.toggle('lft', out);
+    p.classList.toggle('on', !out && s === cs && g.winner == null);
+    d.style.opacity = out ? .2 : s === cs ? 1 : .45;
+    if (out) { const sm = p.querySelector('.meta small'); if (sm) sm.textContent = 'Left'; }
+    if (!d.classList.contains('spin')) d.classList.toggle('me', !out && mine && s === V.seat && !g.rolled && !V.busy);
   }
   V.mov = mine && g.rolled && !V.busy ? mv(g, V.seat) : [];
   const tk = g.seq + ':' + cs;
   if (mine && !g.rolled && !V.busy && V.tk !== tk) { V.tk = tk; sfx('turn'); }
-  info.textContent = g.winner != null ? 'Game over' : V.busy ? '' : mine ? (g.rolled ? 'Tap a glowing piece' : 'Your turn: tap the dice') : "Opponent's turn";
+  info.textContent = g.winner != null ? 'Game over' : V.busy ? '' : mine ? (g.rolled ? 'Tap a glowing piece' : 'Your turn: tap the dice') : (V.names[cs] || 'Player') + "'s turn";
 }
 function showEnd(d) {
   if (V.ended) return; V.ended = true; V.end = d;
-  const won = d.winner === V.seat, why = d.reason === 'forfeit' ? (won ? 'Opponent left the game' : 'You left the game') : d.reason === 'timeout' ? (won ? 'Opponent ran out of time' : 'You ran out of time') : '';
+  const won = d.winner === V.seat, wp = V.players.find(p => p.seat === d.winner);
+  const why = d.reason === 'forfeit' ? (won ? 'All other players left the game' : 'The game ended because players left') : d.reason === 'timeout' ? (won ? 'Other players ran out of time' : 'Players ran out of time') : '';
   sfx(won ? 'win' : 'lose');
-  openM(`<h2>${won ? '🎉 You won!' : 'You lost'}</h2>${why ? `<small>${why}</small>` : ''}<div class="vxbal" style="font-size:34px;color:${won ? '#39ff88' : '#ff5577'}">${won ? '+' + d.prize : '-' + d.entry} 🪙</div><small>Entry ${d.entry} · Platform share ${d.fee}</small><button class="btn" onclick="vx.vf()">Verify fairness</button><button class="btn" onclick="vx.done()">Back to Vortex Zone</button>`);
+  openM(`<h2>${won ? '🎉 You won!' : 'You lost'}</h2>${wp && !won ? `<small>Winner: ${E(wp.name)}</small>` : ''}${why ? `<small>${why}</small>` : ''}<div class="vxbal" style="font-size:34px;color:${won ? '#39ff88' : '#ff5577'}">${won ? '+' + d.prize : '-' + d.entry} 🪙</div><small>Entry ${d.entry} · Platform share ${d.fee}</small><button class="btn" onclick="vx.vf()">Verify fairness</button><button class="btn" onclick="vx.done()">Back to Vortex Zone</button>`);
 }
 vx.vf = async function () { showVerifyEnd(await verify(V.end), V.end.hash); };
 function showVerifyEnd(r, hash) {
@@ -518,9 +683,9 @@ vx.done = function () {
   me = null; vx.open();
 };
 vx.leave = function () {
-  openM('<h2>Leave game?</h2><p>If you leave now you lose your entry coins.</p><button class="btn" onclick="closeM()">Stay</button><button class="btn" onclick="closeM();vx.doLeave()">Leave</button>');
+  openM('<h2>Leave game?</h2><p>If you leave now you lose your entry coins. The other players will keep playing.</p><button class="btn" onclick="closeM()">Stay</button><button class="btn" onclick="closeM();vx.doLeave()">Leave</button>');
 };
-vx.doLeave = () => { if (V.ws && V.ws.readyState === 1) vsend({ a: 'leave' }); else vx.done(); };
+vx.doLeave = () => { if (V.ws && V.ws.readyState === 1) { vsend({ a: 'leave' }); setTimeout(vx.done, 300); } else vx.done(); };
 
 // ---------- quick messages (silent popup; soft sound only when a message is sent/received) ----------
 vx.qm = function () {
@@ -553,6 +718,7 @@ window.onpopstate = function (e) {
   }
   if (sc === 'vx' && !open) {
     if (V.q) vx.cancel();
+    else if (V.rm) vx.roomLeave();
     else if (V.view !== 'hub') vx.open();
     else show('home');
     history.go(1); return;
