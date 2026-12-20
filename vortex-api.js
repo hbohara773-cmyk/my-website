@@ -38,6 +38,16 @@ export async function verifyToken(token) {
 const okPhoto = u => /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s"'<>\\]*$/i.test(u || '') ? u.slice(0, 600) : '';
 const cleanName = s => String(s || 'Player').replace(/[<>&"'`\\]/g, '').trim().slice(0, 14) || 'Player';
 
+// ---------- extra table: every player of a game (2, 3 or 4 players). Created automatically. ----------
+let gpReady = false;
+export async function ensure(db) {
+  if (gpReady) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS vx_gp(game TEXT NOT NULL, uid TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(game,uid))').run();
+  gpReady = true;
+}
+// a player who left a running game can no longer "resume" it
+export const markOut = (env, code, uid) => env.DB.prepare('UPDATE vx_gp SET active=0 WHERE game=? AND uid=?').bind(code, uid).run().catch(() => {});
+
 // Returns {uid,name,balance,sub,photo} (creates the wallet with a 6-digit UID on first login)
 export async function getUser(env, token) {
   const id = await verifyToken(token);
@@ -69,8 +79,9 @@ export async function adjust(env, uid, delta, type, ref, note = '') {
   } catch { return false; } // also blocks duplicates (unique type+ref)
 }
 
+// pot = entry x number of players, winner gets (100 - FEE_PCT)%
 export async function settle(env, G, winnerUid, reason) {
-  const total = G.entry * 2, prize = Math.floor(total * (100 - FEE_PCT) / 100), fee = total - prize, t = Date.now();
+  const total = G.entry * G.players.length, prize = Math.floor(total * (100 - FEE_PCT) / 100), fee = total - prize, t = Date.now();
   const st = (sql, ...b) => env.DB.prepare(sql).bind(...b);
   const guard = "EXISTS(SELECT 1 FROM vx_games WHERE id=?3 AND status='done' AND winner=?1)";
   try {
@@ -137,6 +148,12 @@ export async function handleVortex(request, env, url) {
     if (!ENTRIES.includes(+m[1])) return J({ error: 'Bad entry' }, 400);
     return env.VORTEX.get(env.VORTEX.idFromName('q' + m[1])).fetch(request);
   }
+  // friends room: code is always FGN + 3 characters
+  m = p.match(/^\/ws\/room\/(FGN[A-Z0-9]{3})$/);
+  if (m) {
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
+    return env.VORTEX.get(env.VORTEX.idFromName('r' + m[1])).fetch(request);
+  }
   m = p.match(/^\/ws\/game\/(VX[A-Z0-9]{6})$/);
   if (m) {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
@@ -149,13 +166,14 @@ export async function handleVortex(request, env, url) {
   if (p === '/api/profile') return profileApi(request, env, bearer);
 
   const db = env.DB, POST = request.method === 'POST';
+  try { await ensure(db); } catch { return J({ error: 'Database error' }, 503); }
   const u = await getUser(env, bearer);
   if (!u) return J({ error: 'Please log in again' }, 401);
   const b = POST ? await request.json().catch(() => ({})) : {};
   const clean = (s, n) => String(s || '').replace(/[<>"'`\\]/g, '').trim().slice(0, n);
 
   if (p === '/api/me') {
-    const act = await db.prepare("SELECT id FROM vx_games WHERE status='live' AND (p1=?1 OR p2=?1) ORDER BY created DESC LIMIT 1").bind(u.uid).first();
+    const act = await db.prepare("SELECT g.id FROM vx_games g JOIN vx_gp p ON p.game=g.id WHERE g.status='live' AND p.uid=?1 AND p.active=1 ORDER BY g.created DESC LIMIT 1").bind(u.uid).first();
     return J({ uid: u.uid, name: u.name, balance: u.balance, active: act ? act.id : null });
   }
   if (p === '/api/order' && POST) {
@@ -193,7 +211,7 @@ export async function handleVortex(request, env, url) {
   }
   if (p === '/api/history') {
     const all = (sql, ...a) => db.prepare(sql).bind(...a).all().then(r => r.results);
-    const games = (await all("SELECT id,entry,hash,seed,cs,rolls,winner,prize,status,reason,created FROM vx_games WHERE (p1=?1 OR p2=?1) AND status IN ('done','void') ORDER BY created DESC LIMIT 20", u.uid))
+    const games = (await all("SELECT id,entry,hash,seed,cs,rolls,winner,prize,status,reason,created FROM vx_games WHERE (p1=?1 OR p2=?1 OR id IN (SELECT game FROM vx_gp WHERE uid=?1)) AND status IN ('done','void') ORDER BY created DESC LIMIT 20", u.uid))
       .map(g => ({ id: g.id, entry: g.entry, hash: g.hash, seed: g.seed, cs: g.cs, rolls: JSON.parse(g.rolls || '[]'), won: g.winner === u.uid, prize: g.prize, status: g.status, reason: g.reason, created: g.created }));
     return J({
       games,
