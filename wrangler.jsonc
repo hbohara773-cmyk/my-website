@@ -5,7 +5,7 @@
   "assets": {
     "directory": "./publipublic",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/api/*", "/ws/*", "/match", "/vortex/*"]
+    "run_worker_first": ["/", "/api/*", "/ws/*", "/match", "/vortex/*", "/tour/*"]
   },
   "durable_objects": {
     "bindings": [
@@ -18,6 +18,11 @@
       "binding": "DB",
       "database_name": "hb-ludo-db",
       "database_id": "0ca4e6ed-f4d8-4126-b6de-da98c5d042ca"
+    },
+    {
+      "binding": "TDB",
+      "database_name": "hb-tournament-db",
+      "database_id": "a91061cb-f280-4613-85a8-b38d2b933f40"
     }
   ],
   "migrations": [
