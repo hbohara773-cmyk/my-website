@@ -33,7 +33,7 @@ const int = v => Math.max(0, Math.floor(Number(v) || 0));
 
 export async function handleTour(request, env, url) {
   if (!env.TDB) return J({ error: 'Tournament database is not connected' }, 503);
-  const db = env.TDB, p = url.pathname.slice(5), post = request.method === 'POST';
+  const db = env.TDB, p = url.pathname.slice(6), post = request.method === 'POST';
   const origin = request.headers.get('Origin');
   if (post && origin && new URL(origin).host !== url.host) return J({ error: 'Forbidden' }, 403);
   await setup(db);
