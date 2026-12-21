@@ -144,4 +144,3 @@ export async function handleTour(request, env, url) {
   }
   return J({ error: 'Not found' }, 404);
 }
-,
