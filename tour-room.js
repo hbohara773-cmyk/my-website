@@ -191,6 +191,7 @@ export class TourRoom {
       await this.env.TDB.prepare('UPDATE t_match SET rank=? WHERE code=?').bind(JSON.stringify(G.final), G.code).run();
       const t = await this.env.TDB.prepare('SELECT COUNT(*) n, SUM(rank IS NULL) open FROM t_match WHERE tid=?1 AND round=?2').bind(G.tid, G.round).first();
       if (t.n === 1) await this.env.TDB.prepare("UPDATE t_list SET status='completed' WHERE id=?").bind(G.tid).run();
+      if (t.n === 1) await this.env.TDB.prepare("INSERT INTO t_note(uid,text,created) SELECT r.uid,l.name||': results are out. Open Tournament to see the final positions.',? FROM t_reg r JOIN t_list l ON l.id=r.tid WHERE r.tid=?").bind(Date.now(), G.tid).run();
       await this.state.storage.deleteAlarm();
     } else await this.state.storage.setAlarm(g.deadline);
     this.broadcast({ a: 'state', g: pubG(g), ev, serverNow: Date.now() });
