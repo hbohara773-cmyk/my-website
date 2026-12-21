@@ -1,0 +1,24 @@
+(function(){
+const S=document.getElementById('tour'),E=v=>esc(v==null?'':v),TABS=['All','Live','Upcoming','Registration Open','Completed'];
+let rows=[],me=null,tab='All',ac;
+const beep=()=>{try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(520,ac.currentTime);o.frequency.exponentialRampToValueAtTime(880,ac.currentTime+.08);g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.12);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.13)}catch(e){}};
+document.head.insertAdjacentHTML('beforeend','<style>.tt{display:flex;gap:6px;overflow-x:auto;width:100%;flex:none}.tt button,.tk{font:inherit;color:#fff;border:1px solid #ffd45a66;background:#1b0f3d}.tt button{padding:9px 14px;border-radius:20px;white-space:nowrap}.tt button.on{background:#ffd45a;color:#1b0f3d}.tk{width:100%;text-align:left;padding:14px 16px;border-radius:6px 22px;border-left:6px solid #ffd45a;transition:transform .12s}.tk:active{transform:scale(.97)}.tk b{display:block;font-size:19px}.tl{width:100%;overflow-y:auto;display:flex;flex-direction:column;gap:10px}</style>');
+const label=s=>s=='open'?'Registration Open':s[0].toUpperCase()+s.slice(1);
+const when=t=>t?new Date(t).toLocaleString('en',{dateStyle:'medium',timeStyle:'short'}):'Date to be announced';
+async function call(path,body){const u=window.firebase&&firebase.apps.length&&firebase.auth().currentUser,h={'content-type':'application/json'};if(u)h.Authorization='Bearer '+await u.getIdToken();
+const r=await fetch('/tour/api/'+path,{method:body?'POST':'GET',headers:h,body:body&&JSON.stringify(body)}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Request failed');return j}
+function draw(){const list=rows.filter(t=>tab=='All'||label(t.status)==tab);
+S.innerHTML=`<div class="row"><button class="ib" onclick="show('home')">←</button><h2>Tournament</h2></div><div class="tt">${TABS.map(n=>`<button class="${n==tab?'on':''}" data-tab="${n}">${n}</button>`).join('')}</div><div class="tl">${list.map(t=>`<button class="tk" data-id="${t.id}"><b>${E(t.name)}</b>${label(t.status)}<br><small>${when(t.start)}<br>${t.fee?'Entry Rs '+t.fee:'Free entry'}, ${t.players}/${t.max} players</small></button>`).join('')||'<div class="card">No tournament available right now.</div>'}</div>`}
+async function open(){draw();try{rows=(await call('list')).rows;draw()}catch(e){toast(e.message)}}
+async function detail(id){const t=rows.find(x=>x.id==id);me=null;if(fbUser)try{me=await call('me')}catch(e){toast(e.message)}
+const mine=me&&me.regs.find(r=>r.tid==id);
+openM(`<h2>${E(t.name)}</h2><p style="white-space:pre-wrap;max-height:30vh;overflow:auto">${E(t.notice)}\n\nPrize: ${E(t.prize||'To be announced')}\n\nRules:\n${E(t.rules||'To be announced')}</p>${mine?`<b>Your registration: ${E(mine.status)}</b>`:t.status=='open'?`<button class="btn" data-join="${id}">Register</button>`:''}<button class="btn" onclick="closeM()">Close</button>`)}
+function join(id){if(!fbUser){openM('<p>Log in first to register.</p><button class="btn" onclick="google()">G&nbsp; Continue with Google</button><button class="btn" onclick="closeM()">Cancel</button>');return}
+const t=rows.find(x=>x.id==id);if(!me){toast('Please try again');return}
+openM(`<h2>Register</h2><p style="word-break:break-all">${E(me.name)}<br>UID ${E(me.uid)}<br>${E(me.email)}</p>${t.need_mobile?'<input id="tm" inputmode="tel" placeholder="Mobile number">':''}${t.need_district?'<input id="td" placeholder="District">':''}<input id="ta" type="number" placeholder="Age"><input id="tg" placeholder="Guardian name (under 18: confirms permission)"><label><input id="tr" type="checkbox" style="width:auto"> I accept the rules</label><button class="btn" data-send="${id}">Submit</button><button class="btn" onclick="closeM()">Cancel</button>`)}
+async function send(id){const v=i=>(document.getElementById(i)||{}).value;
+try{await call('register',{tid:+id,mobile:v('tm'),district:v('td'),age:v('ta'),guardian:v('tg'),accept:document.getElementById('tr').checked});closeM();toast('Registered');open()}catch(e){toast(e.message)}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tab],[data-id],[data-join],[data-send]');if(!b)return;beep();const d=b.dataset;if(d.tab){tab=d.tab;draw()}else if(d.id)detail(d.id);else if(d.join)join(d.join);else send(d.send)});
+const oShow=window.show;window.show=id=>{oShow(id);if(id=='tour')open()};
+const oProfile=window.profile;window.profile=()=>{oProfile();if(!fbUser)return;call('me').then(m=>{const g=document.getElementById('gl');if(g)g.insertAdjacentHTML('afterend',`<div>UID <b>${E(m.uid)}</b><br><small>Tournaments joined: ${m.regs.length}</small>${m.regs.map(r=>`<br><small>${E(r.name)}: ${E(r.status)}</small>`).join('')}</div>`)}).catch(()=>{})};
+})();
