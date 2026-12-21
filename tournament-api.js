@@ -10,7 +10,8 @@ async function setup(db) {
   if (ready) return;
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS t_list(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,status TEXT,start INTEGER,fee INTEGER,max INTEGER,prize TEXT,rules TEXT,notice TEXT,need_mobile INTEGER,need_district INTEGER,min_age INTEGER)'),
-    db.prepare('CREATE TABLE IF NOT EXISTS t_reg(tid INTEGER,uid TEXT,name TEXT,email TEXT,mobile TEXT,district TEXT,age INTEGER,guardian TEXT,status TEXT,created INTEGER,PRIMARY KEY(tid,uid))')
+    db.prepare('CREATE TABLE IF NOT EXISTS t_reg(tid INTEGER,uid TEXT,name TEXT,email TEXT,mobile TEXT,district TEXT,age INTEGER,guardian TEXT,status TEXT,created INTEGER,PRIMARY KEY(tid,uid))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS t_match(code TEXT PRIMARY KEY,tid INTEGER,round INTEGER,players TEXT,rank TEXT)')
   ]);
   ready = true;
 }
@@ -66,6 +67,22 @@ export async function handleTour(request, env, url) {
       await db.prepare('DELETE FROM t_list WHERE id=?').bind(int(b.id)).run();
       return J({ ok: true });
     }
+    if (cmd === 'round' && post) {
+      const tid = int(b.id), all = (await db.prepare('SELECT * FROM t_match WHERE tid=? ORDER BY round').bind(tid).all()).results;
+      const last = all.length ? all[all.length - 1].round : 0, prev = all.filter(m => m.round === last);
+      if (prev.some(m => !m.rank)) return J({ error: 'Some matches are not finished' }, 400);
+      if (prev.length === 1) return J({ error: 'The final is already finished' }, 400);
+      const list = last ? prev.flatMap(m => JSON.parse(m.rank).slice(0, 2))
+        : (await db.prepare("SELECT uid,name FROM t_reg WHERE tid=? AND status='approved'").bind(tid).all()).results;
+      if (list.length < 2) return J({ error: 'At least 2 approved players are needed' }, 400);
+      for (let i = list.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+      const groups = Array.from({ length: Math.ceil(list.length / 4) }, () => []);
+      list.forEach((p, i) => groups[i % groups.length].push(p));
+      const code = () => 'T' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
+      await db.batch([...groups.map(g => db.prepare('INSERT INTO t_match(code,tid,round,players) VALUES(?,?,?,?)').bind(code(), tid, last + 1, JSON.stringify(g))),
+        db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid)]);
+      return J({ ok: true });
+    }
     if (cmd === 'players') {
       const rows = (await db.prepare('SELECT * FROM t_reg WHERE tid=? ORDER BY created').bind(int(url.searchParams.get('id'))).all()).results;
       for (const r of rows) r.mobile = await unlock(env, r.mobile);
@@ -80,6 +97,10 @@ export async function handleTour(request, env, url) {
 
   if (p === 'api/list') return J({ rows: (await db.prepare("SELECT *,(SELECT COUNT(*) FROM t_reg WHERE tid=t_list.id) players FROM t_list WHERE status!='draft' ORDER BY start").all()).results });
 
+  if (p === 'api/matches') {
+    const rows = (await db.prepare('SELECT * FROM t_match WHERE tid=? ORDER BY round').bind(int(url.searchParams.get('id'))).all()).results;
+    return J({ rows: rows.map(m => ({ code: m.code, round: m.round, done: !!m.rank, players: JSON.parse(m.rank || m.players).map(x => ({ uid: x.uid, name: x.name })) })) });
+  }
   const u = await getUser(env, token);
   if (!u) return J({ error: 'Please log in first' }, 401);
   const email = (await env.DB.prepare('SELECT email FROM vx_users WHERE uid=?').bind(u.uid).first())?.email || '';
