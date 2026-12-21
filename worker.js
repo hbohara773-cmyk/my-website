@@ -3,6 +3,7 @@
 
 export { Room } from './room.js';
 export { VortexRoom } from './vortex-room.js';
+export { TourRoom } from './tour-room.js';
 import { handleVortex } from './vortex-api.js';
 import { handleTour } from './tournament-api.js';
 
@@ -41,6 +42,11 @@ export default {
       }
     }
 
+    const tm = url.pathname.match(/^\/tour\/ws\/(T[A-Z0-9]{8})$/);
+    if (tm) {
+      if (badOrigin(request, url)) return new Response('Forbidden', { status: 403 });
+      return env.TOUR.get(env.TOUR.idFromName(tm[1])).fetch(request);
+    }
     if (url.pathname.startsWith('/tour/')) {
       try { return await handleTour(request, env, url); }
       catch (err) {
