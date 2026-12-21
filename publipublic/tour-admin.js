@@ -20,6 +20,6 @@ box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,id,u}=
 run(async()=>{if(a=='new')return form({status:'draft',fee:0,max:64,min_age:13});if(a=='edit')return form(t);if(a=='back')return load();if(a=='players')return players(id);if(a=='notify'){const text=prompt('Message to all registered players (English)');if(!text)return;await api('notify',{id,text});return say('Sent')}
 if(u){await api('player',{tid:id,uid:u,status:a});return players(id)}
 if(a=='save'){const o={id};['name','status','fee','max','min_age','prize','rules','notice'].forEach(k=>o[k]=$('#f_'+k).value);o.start=new Date($('#f_start').value).getTime()||0;o.need_mobile=$('#f_need_mobile').checked;o.need_district=$('#f_need_district').checked;await api('save',o)}
-else{if(!confirm('Are you sure?'))return;if(a=='delete')await api('delete',{id});else if(a=='round')await api('round',{id});else await api('save',{...t,status:a})}
+else{if(!confirm(a=='delete'?'Delete this tournament with all players and match history? This cannot be undone.':'Are you sure?'))return;if(a=='delete')await api('delete',{id});else if(a=='round')await api('round',{id});else await api('save',{...t,status:a})}
 say('Done');return load()})};
 })();
