@@ -11,6 +11,7 @@ async function setup(db) {
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS t_list(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,status TEXT,start INTEGER,fee INTEGER,max INTEGER,prize TEXT,rules TEXT,notice TEXT,need_mobile INTEGER,need_district INTEGER,min_age INTEGER)'),
     db.prepare('CREATE TABLE IF NOT EXISTS t_reg(tid INTEGER,uid TEXT,name TEXT,email TEXT,mobile TEXT,district TEXT,age INTEGER,guardian TEXT,status TEXT,created INTEGER,PRIMARY KEY(tid,uid))'),
+    db.prepare('CREATE TABLE IF NOT EXISTS t_note(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT,text TEXT,created INTEGER)'),
     db.prepare('CREATE TABLE IF NOT EXISTS t_match(code TEXT PRIMARY KEY,tid INTEGER,round INTEGER,players TEXT,rank TEXT)')
   ]);
   ready = true;
@@ -29,6 +30,9 @@ async function unlock(env, s) {
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, await aes(env), b.slice(12)));
   } catch { return '(cannot read)'; }
 }
+const note = (db, uid, text) => db.prepare('INSERT INTO t_note(uid,text,created) VALUES(?,?,?)').bind(uid, text, Date.now());
+// same message to every registered (not disqualified) player of a tournament
+const noteAll = (db, tid, text) => db.prepare("INSERT INTO t_note(uid,text,created) SELECT uid,?,? FROM t_reg WHERE tid=? AND status!='disqualified'").bind(text, Date.now(), tid);
 const clip = (v, n) => String(v || '').trim().slice(0, n);
 const int = v => Math.max(0, Math.floor(Number(v) || 0));
 
@@ -80,7 +84,13 @@ export async function handleTour(request, env, url) {
       list.forEach((p, i) => groups[i % groups.length].push(p));
       const code = () => 'T' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
       await db.batch([...groups.map(g => db.prepare('INSERT INTO t_match(code,tid,round,players) VALUES(?,?,?,?)').bind(code(), tid, last + 1, JSON.stringify(g))),
-        db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid)]);
+        db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid),
+        ...list.map(p => note(db, p.uid, 'Your round ' + (last + 1) + ' match is ready. Open Tournament and tap Play my match.'))]);
+      return J({ ok: true });
+    }
+    if (cmd === 'notify' && post) {
+      if (!clip(b.text, 300)) return J({ error: 'Write a message' }, 400);
+      await noteAll(db, int(b.id), clip(b.text, 300)).run();
       return J({ ok: true });
     }
     if (cmd === 'players') {
@@ -90,6 +100,8 @@ export async function handleTour(request, env, url) {
     }
     if (cmd === 'player' && post && ['approved', 'pending', 'disqualified'].includes(b.status)) {
       await db.prepare('UPDATE t_reg SET status=? WHERE tid=? AND uid=?').bind(b.status, int(b.tid), String(b.uid)).run();
+      const tn = (await db.prepare('SELECT name FROM t_list WHERE id=?').bind(int(b.tid)).first())?.name || 'Tournament';
+      await note(db, String(b.uid), tn + ': your registration is now ' + b.status + '.').run();
       return J({ ok: true });
     }
     return J({ error: 'Not found' }, 404);
@@ -105,19 +117,26 @@ export async function handleTour(request, env, url) {
   if (!u) return J({ error: 'Please log in first' }, 401);
   const email = (await env.DB.prepare('SELECT email FROM vx_users WHERE uid=?').bind(u.uid).first())?.email || '';
   if (p === 'api/me') return J({ uid: u.uid, name: u.name, email, regs: (await db.prepare('SELECT r.tid,r.status,t.name,t.status tstatus FROM t_reg r JOIN t_list t ON t.id=r.tid WHERE r.uid=?').bind(u.uid).all()).results });
+  if (p === 'api/notes') {
+    const a = (await db.prepare('SELECT text,created FROM t_note WHERE uid=? ORDER BY id DESC LIMIT 30').bind(u.uid).all()).results;
+    // coin updates are only read from the wallet ledger, never changed
+    const c = (await env.DB.prepare("SELECT amount,created FROM vx_ledger WHERE uid=? AND type IN ('topup','admin','wd_refund') ORDER BY created DESC LIMIT 10").bind(u.uid).all()).results;
+    return J({ rows: [...a, ...c.map(x => ({ text: (x.amount > 0 ? x.amount + ' coins added to' : -x.amount + ' coins removed from') + ' your wallet.', created: x.created }))].sort((x, y) => y.created - x.created).slice(0, 30) });
+  }
   if (p === 'api/register' && post) {
     const t = await db.prepare('SELECT * FROM t_list WHERE id=?').bind(int(b.tid)).first();
     if (!t || t.status !== 'open') return J({ error: 'Registration is not open' }, 400);
-    const age = int(b.age), mobile = clip(b.mobile, 15), district = clip(b.district, 40), guardian = clip(b.guardian, 60);
+    const age = int(b.age), mobile = clip(b.mobile, 15), district = clip(b.district, 160), guardian = clip(b.guardian, 60);
     const minAge = t.fee > 0 ? Math.max(18, t.min_age) : t.min_age;
     if (!b.accept) return J({ error: 'Please accept the rules' }, 400);
     if (!age || age < minAge) return J({ error: 'Age requirement: ' + minAge + '+' }, 400);
     if (age < 18 && !guardian) return J({ error: 'Parent or guardian permission is required' }, 400);
     if (t.need_mobile && !/^\+?\d{7,14}$/.test(mobile)) return J({ error: 'Enter a valid mobile number' }, 400);
-    if (t.need_district && !district) return J({ error: 'Enter your district' }, 400);
+    if (t.need_district && !district) return J({ error: 'Select your address' }, 400);
     if (t.need_mobile && !env.TOUR_KEY) return J({ error: 'TOUR_KEY secret is not set' }, 503);
     const r = await db.prepare('INSERT OR IGNORE INTO t_reg SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE (SELECT COUNT(*) FROM t_reg WHERE tid=?1)<?11')
       .bind(t.id, u.uid, u.name, email, t.need_mobile ? await lock(env, mobile) : '', t.need_district ? district : '', age, guardian, t.fee > 0 ? 'pending' : 'approved', Date.now(), t.max).run();
+    if (r.meta.changes) await note(db, u.uid, t.name + ': registration successful' + (t.fee > 0 ? '. Waiting for payment approval.' : ' and approved.')).run();
     return r.meta.changes ? J({ ok: true }) : J({ error: 'Already registered, or the tournament is full' }, 400);
   }
   return J({ error: 'Not found' }, 404);
