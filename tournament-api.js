@@ -67,8 +67,11 @@ export async function handleTour(request, env, url) {
     }
     if (cmd === 'delete' && post) {
       const n = await db.prepare('SELECT COUNT(*) n FROM t_reg WHERE tid=?').bind(int(b.id)).first();
-      if (n.n) return J({ error: 'Players are registered. Use Cancel instead.' }, 400);
-      await db.prepare('DELETE FROM t_list WHERE id=?').bind(int(b.id)).run();
+      if (n.n >= 100) return J({ error: '100 or more players are registered. Use Cancel instead.' }, 400);
+      const tn = (await db.prepare('SELECT name FROM t_list WHERE id=?').bind(int(b.id)).first())?.name;
+      if (!tn) return J({ error: 'Not found' }, 404);
+      await db.batch([...['t_reg', 't_match'].map(x => db.prepare('DELETE FROM ' + x + ' WHERE tid=?').bind(int(b.id))),
+        db.prepare('DELETE FROM t_note WHERE instr(text,?)=1').bind(tn + ':'), db.prepare('DELETE FROM t_list WHERE id=?').bind(int(b.id))]);
       return J({ ok: true });
     }
     if (cmd === 'round' && post) {
@@ -141,3 +144,4 @@ export async function handleTour(request, env, url) {
   }
   return J({ error: 'Not found' }, 404);
 }
+,
