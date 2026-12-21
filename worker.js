@@ -4,6 +4,7 @@
 export { Room } from './room.js';
 export { VortexRoom } from './vortex-room.js';
 import { handleVortex } from './vortex-api.js';
+import { handleTour } from './tournament-api.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -37,6 +38,14 @@ export default {
         return new Response(JSON.stringify({ error: 'Vortex Zone is unavailable: ' + (err && err.message ? err.message : String(err)) }), {
           status: 500, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
         });
+      }
+    }
+
+    if (url.pathname.startsWith('/tour/')) {
+      try { return await handleTour(request, env, url); }
+      catch (err) {
+        console.error('Tournament error', err);
+        return new Response(JSON.stringify({ error: 'Tournament is unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
       }
     }
 
