@@ -8,7 +8,7 @@ const run=f=>f().catch(e=>say(e.message));
 btn.onclick=()=>{document.querySelectorAll('.tabs [data-t]').forEach(x=>x.classList.remove('on'));['orders','wd','add','user'].forEach(t=>$('#t-'+t).classList.add('hide'));box.classList.remove('hide');run(load)};
 document.querySelectorAll('.tabs [data-t]').forEach(x=>x.addEventListener('click',()=>box.classList.add('hide')));
 async function load(){list=(await api('list')).rows;
-box.innerHTML='<h2>Tournaments</h2><button data-a="new">Create Tournament</button>'+list.map(t=>`<div class="row"><div><b>${esc(t.name)}</b><br><span class="m">${esc(t.status)}, ${t.players}/${t.max} players</span></div><div>${[['edit','Edit'],['players','Players'],['open','Open registration'],['live','Start / Resume'],['paused','Pause'],['completed','Close'],['cancelled','Cancel'],['delete','Delete']].map(a=>`<button data-a="${a[0]}" data-id="${t.id}">${a[1]}</button>`).join(' ')}</div></div>`).join('')}
+box.innerHTML='<h2>Tournaments</h2><button data-a="new">Create Tournament</button>'+list.map(t=>`<div class="row"><div><b>${esc(t.name)}</b><br><span class="m">${esc(t.status)}, ${t.players}/${t.max} players</span></div><div>${[['edit','Edit'],['players','Players'],['open','Open registration'],['round','Start next round'],['live','Resume'],['paused','Pause'],['completed','Close'],['cancelled','Cancel'],['delete','Delete']].map(a=>`<button data-a="${a[0]}" data-id="${t.id}">${a[1]}</button>`).join(' ')}</div></div>`).join('')}
 function form(t){const d=t.start?new Date(t.start-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'';
 const inp=(k,l,type)=>`<label class="m">${l}<input id="f_${k}" type="${type||'text'}" value="${esc(k=='start'?d:t[k])}"></label>`;
 const area=(k,l)=>`<label class="m">${l}<textarea id="f_${k}" rows="4" style="width:100%">${esc(t[k])}</textarea></label>`;
@@ -20,6 +20,6 @@ box.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,id,u}=
 run(async()=>{if(a=='new')return form({status:'draft',fee:0,max:64,min_age:13});if(a=='edit')return form(t);if(a=='back')return load();if(a=='players')return players(id);
 if(u){await api('player',{tid:id,uid:u,status:a});return players(id)}
 if(a=='save'){const o={id};['name','status','fee','max','min_age','prize','rules','notice'].forEach(k=>o[k]=$('#f_'+k).value);o.start=new Date($('#f_start').value).getTime()||0;o.need_mobile=$('#f_need_mobile').checked;o.need_district=$('#f_need_district').checked;await api('save',o)}
-else{if(!confirm('Are you sure?'))return;if(a=='delete')await api('delete',{id});else await api('save',{...t,status:a})}
+else{if(!confirm('Are you sure?'))return;if(a=='delete')await api('delete',{id});else if(a=='round')await api('round',{id});else await api('save',{...t,status:a})}
 say('Done');return load()})};
 })();
