@@ -58,6 +58,7 @@
 #hbl .ld i:nth-child(2){animation-delay:.2s}#hbl .ld i:nth-child(3){animation-delay:.4s}
 @keyframes hblBlink{0%,100%{opacity:.2}50%{opacity:1}}
 `;
+  css += '#hbl .core .logo span{text-shadow:0 2px 0 #0008,0 5px 0 #000a,0 0 18px currentColor}#hbl::after{content:"";position:absolute;left:20%;right:20%;bottom:12%;height:9px;border-radius:9px;background:linear-gradient(90deg,#ff2d75,#ffe53b,#39ff88,#1fd6ff) 0/0 100% no-repeat #ffffff22;box-shadow:0 0 14px #8b3dff;animation:hblBar 1.6s ease-out forwards}@keyframes hblBar{to{background-size:100% 100%}}';
   var st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
