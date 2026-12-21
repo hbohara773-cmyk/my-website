@@ -1,4 +1,4 @@
-const CACHE = 'hb-ludo-v9';
+const CACHE = 'hb-ludo-v10';
 
 const FILES = [
   './',
@@ -14,7 +14,6 @@ const FILES = [
   './game.js?v=27',
   './online.js?v=27',
   './back.js?v=27',
-  './season.js?v=27',
   './chat.js?v=27',
   './hb-ludo-app-icon-192.png',
   './hb-ludo-app-icon-512.png'
@@ -60,4 +59,9 @@ self.addEventListener('fetch', event => {
         caches.match(event.request).then(cached => cached || caches.match('./index.html'))
       )
   );
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list.length ? list[0].focus() : self.clients.openWindow('./')));
 });
