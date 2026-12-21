@@ -164,6 +164,7 @@ export class TourRoom {
     ev.push({ e: 'left', s: seat, name: pl.name, why });
     dropSeat(g, seat);
     g.left.push(seat);
+    await this.env.TDB.prepare('INSERT INTO t_note(uid,text,created) VALUES(?,?,?)').bind(pl.uid, why === 'left' ? 'You left the tournament match. It counts as a loss.' : 'You were removed from the match after 3 missed turns.', Date.now()).run();
     for (const s of this.state.getWebSockets()) { const a = s.deserializeAttachment() || {}; if (a.mode === 'g' && a.uid === pl.uid) try { s.close(1000, 'left'); } catch {} }
     g.seq++;
     if (g.winner != null) return this.after(G, ev);
