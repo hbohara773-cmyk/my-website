@@ -22,4 +22,13 @@ if(u){await api('player',{tid:id,uid:u,status:a});return players(id)}
 if(a=='save'){const o={id};['name','status','fee','max','min_age','prize','rules','notice'].forEach(k=>o[k]=$('#f_'+k).value);o.start=new Date($('#f_start').value).getTime()||0;o.need_mobile=$('#f_need_mobile').checked;o.need_district=$('#f_need_district').checked;await api('save',o)}
 else{if(!confirm(a=='delete'?'Delete this tournament with all players and match history? This cannot be undone.':'Are you sure?'))return;if(a=='delete')await api('delete',{id});else if(a=='round')await api('round',{id});else await api('save',{...t,status:a})}
 say('Done');return load()})};
+// Live update र Android back
+const open_=()=>!box.classList.contains('hide'),inList=()=>!!box.querySelector('[data-a="new"]');
+setInterval(()=>{if(!document.hidden&&!$('#app').classList.contains('hide')&&open_()&&inList()){const y=scrollY;load().then(()=>scrollTo(0,y)).catch(()=>{})}},15000);
+addEventListener('click',e=>{if(e.isTrusted&&!history.state)history.pushState(1,'')},true);
+addEventListener('popstate',e=>{if(e.state||$('#app').classList.contains('hide'))return;
+if(open_()&&!inList())run(load);
+else if(!$('.tabs [data-t=orders]').classList.contains('on')||open_())$('.tabs [data-t=orders]').click();
+else return history.back();
+history.go(1)});
 })();
