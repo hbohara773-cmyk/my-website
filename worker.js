@@ -5,7 +5,7 @@ export { Room } from './room.js';
 export { VortexRoom } from './vortex-room.js';
 export { TourRoom } from './tour-room.js';
 import { handleVortex } from './vortex-api.js';
-import { handleTour } from './tournament-api.js';
+import { handleTour, tick, stops } from './tournament-api.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -25,8 +25,15 @@ function badOrigin(request, url) {
 }
 
 export default {
+  async scheduled(event, env, ctx) { ctx.waitUntil(tick(env)); },
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Emergency Control: stops NEW friends rooms / online matches only
+    const kind = url.pathname === '/api/room' && request.method === 'POST' ? 'friends' : url.pathname === '/match' ? 'online' : '';
+    if (kind && env.TDB) {
+      const st = await stops(env.TDB).catch(() => ({}));
+      if (st[kind]) return Response.json({ error: st.msg }, { status: 503 });
+    }
     if (url.protocol === 'http:') {
       return Response.redirect('https://' + url.host + url.pathname + url.search + url.hash, 301);
     }
