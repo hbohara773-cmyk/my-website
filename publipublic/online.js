@@ -3,14 +3,17 @@ var hbResuming=false; // true while auto-rejoining after the app was closed
 function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 var matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
-function online(){openM('<h2>🌐 Find a match</h2><p>Search takes up to 30 seconds. A match of four players starts as soon as it is ready.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
+function online(){openM('<h2>🌐 Find a match</h2><p>Your match starts in a few seconds.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
 function findMatch(){
 if(matchWs&&matchWs.readyState<2)return;
 openM('<h2>Finding players…</h2><p id="match-status">Connecting to matchmaking…</p><button class="btn" onclick="cancelMatch()">Cancel search</button>');
 let matchPid=store('pid');if(!matchPid){matchPid=Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',matchPid)}
 const m=matchWs=new WebSocket(`wss://${location.host}/match?`+new URLSearchParams({name:myName(),pid:matchPid}));
-m.onopen=()=>{matchPulse=setInterval(()=>{if(m.readyState===1)m.send(JSON.stringify({a:'ping',t:Date.now()}))},8000)};
-matchTicker=setInterval(()=>{const s=$('#match-status');if(s&&matchDeadline){const sec=Math.max(0,Math.ceil((matchDeadline-Date.now())/1000));s.textContent=matchReason?`${matchReason} (${sec}s)`: `Players online: ${matchCount}. Starting in ${sec}s…`}},500);
+m.onopen=()=>{matchPulse=setInterval(()=>{if(m.readyState===1)m.send(JSON.stringify({a:'ping',t:Date.now()}))},2000)};
+const searchStart=Date.now();
+matchTicker=setInterval(()=>{const s=$('#match-status');if(!s||!matchDeadline)return;
+const total=Math.max(1,matchDeadline-searchStart),n=Math.max(matchCount,Math.min(4,1+Math.floor((Date.now()-searchStart)/total*4)));
+s.textContent=matchReason||`Matching players… ${'🟢'.repeat(n)}${'⚪'.repeat(4-n)} ${n}/4`},200);
 m.onmessage=e=>{
 if(m!==matchWs)return;
 let d;try{d=JSON.parse(e.data)}catch{return}
