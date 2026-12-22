@@ -10,6 +10,8 @@ window.onpopstate=e=>{if(e.state)return;const s=scr();
 if(s=='home'&&!isOpen()){history.back();return}
 if(s=='game'){if(G&&G.winner==null){isOpen()?closeM():askLeave()}else leave()}
 else if(isOpen()){if(ms.length)q('#mb').replaceChildren(...ms.pop());else closeM()}
+else if(s=='tg')q('#tx').click();
+else if(s=='tour'&&q('#hb'))q('#hb').click();
 else if(s=='lobby')leave();
 else{const p=ss.pop()||'home';if(p=='home')ss.length=0;oShow(p)}
 history.go(1)};
