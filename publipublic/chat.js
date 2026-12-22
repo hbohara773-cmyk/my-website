@@ -444,7 +444,7 @@
     if (!on) return;
     var d = document.getElementById('dice'), r = d && d.getBoundingClientRect();
     if (r && r.height > 0) {
-      cat.style.top = Math.max(0, Math.min(innerHeight - CAT_H - 4, r.top + r.height / 2 - CAT_H / 2)) + 'px';
+      cat.style.top = Math.max(0, Math.min(innerHeight - CAT_H - 4, r.top + r.height / 2 - CAT_H / 2 + 16)) + 'px';
       if (state !== 'walk') {
         var b = bounds(), l = parseFloat(cat.style.left);
         if (isNaN(l) || l < b[0] || l > b[1]) cat.style.left = Math.max(b[0], Math.min(b[1], isNaN(l) ? b[0] : l)) + 'px';
