@@ -81,9 +81,9 @@ function push(m){Q.push(m);pump()}
 async function pump(){if(busy)return;busy=true;
 while(Q.length){const m=Q.shift(),g0=G,fast=!G||Q.length>2||document.hidden;
 try{if(!fast)for(const e of m.ev){if(G!==g0)break;
-if(e.e=='roll'){const d=dieEl(e.s);d.classList.remove('spin');void d.offsetWidth;d.classList.add('spin');die(e.v,e.s);snd('dice');await wait(650)}
+if(e.e=='roll'){const d=dieEl(e.s);d.classList.remove('spin');void d.offsetWidth;d.classList.add('spin');die(e.v,e.s);snd('dice');await wait(420)}
 if(e.e=='move'){const{s,k}=e,from=pos(s,k);
-if(e.p0<0){snd('open');G.t[s][k]=0;glide(s,k,from,280);await wait(300)}else{G.t[s][k]=e.p0;for(let i=0;i<e.r&&G===g0;i++){const f=pos(s,k);G.t[s][k]++;glide(s,k,f,150,i&1?1:-1);FP.push([f[0],f[1],s,performance.now()]);snd('step');await wait(160)}const q=e.p0+e.r;if(q<=50&&[8,21,34,47].includes(abs(s,q))&&G===g0)snd('safe');if(q==56&&G===g0)snd('home')}
+if(e.p0<0){snd('open');G.t[s][k]=0;glide(s,k,from,220);await wait(230)}else{G.t[s][k]=e.p0;for(let i=0;i<e.r&&G===g0;i++){const f=pos(s,k);G.t[s][k]++;glide(s,k,f,100,i&1?1:-1);FP.push([f[0],f[1],s,performance.now()]);snd('step');await wait(105)}const q=e.p0+e.r;if(q<=50&&[8,21,34,47].includes(abs(s,q))&&G===g0)snd('safe');if(q==56&&G===g0)snd('home')}
 if(e.cap.length&&G===g0){snd('kill');let long=0;e.cap.forEach(([o,j,q])=>{const pts=[];for(let z=q;z>=0;z--)pts.push(posP(o,j,z));pts.push(posP(o,j,-1));G.t[o][j]=-1;const d=Math.min(1300,45*pts.length+250);long=Math.max(long,d);AN[o+'-'+j]={pts,from:pts[0],t0:performance.now(),d}});await wait(long+40)}}
 }
 }catch(err){console.error(err)}
@@ -99,10 +99,11 @@ const mine=()=>G&&(mode=='cpu'?hum.includes(cur(G)):cur(G)===mySeat);
 function closeIfFinal(){if($('#mb').dataset.f){delete $('#mb').dataset.f;closeM()}}
 let turnKey='';
 function ui(){if(!G)return;const s=cur(G);if(!busy&&G.winner==null&&turnKey!==G.start+':'+s){turnKey=G.start+':'+s;if(mine())snd('turn')}$('#tl').style.color=C[s];for(let i=0;i<4;i++)$('#d'+i).style.opacity=i===s?1:.45;dieEl(s).style.borderColor=C[s];$('#dice').style.opacity=mine()&&!G.rolled?1:.65;
-$('#tl').textContent=G.winner!=null?'Game over':(mode=='on'&&s===mySeat)?'Your turn ('+CN[s]+')':G.names[s]+"'s turn ("+CN[s]+')';
-for(let i=0;i<4;i++){const e=$('#p'+i),p=players.find(p=>p.seat===i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i),miss=G.miss[i]||0;
+$('#tl').textContent=G.winner!=null?'Game over':(mode=='on'&&s===mySeat)?'Your turn':(mode=='on'?CN[s]:G.names[s])+"'s turn";
+for(let i=0;i<4;i++){const e=$('#p'+i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i),miss=G.miss[i]||0;
 e.style.visibility=G.seats.includes(i)?'visible':'hidden';e.classList.toggle('on',on);e.classList.toggle('speaking',Date.now()<(speakingUntil[i]||0));
-e.querySelector('.meta').innerHTML=CN[i]+(rk>=0?' '+medal(rk):'')+(mode=='on'?'<br>'+'●'.repeat(4-miss)+'○'.repeat(miss)+'<br>Chance '+(4-miss)+'/4'+(p&&p.off?' 📴':''):'')+(on&&G.deadline?'<br><span id="sec"></span>':'')}
+const own=mode=='on'?i===mySeat:mode=='cpu'&&hum.includes(i),label=mode=='on'&&own?'You':CN[i],dots=mode=='on'?'<span class="chance-dots" aria-label="'+(4-miss)+' chances remaining">'+('●'.repeat(4-miss)+'○'.repeat(miss))+'</span>':'';
+e.querySelector('.meta').innerHTML='<span class="speaker-capsule"><span class="seat-name">'+label+(rk>=0?' '+medal(rk):'')+'</span><span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span>'+dots+(on&&G.deadline?'<span id="sec"></span>':'')}
 clearTimeout(botT);if(G.winner!=null||busy)return;
 if(mode=='cpu'&&!mine())botT=setTimeout(()=>act(G.rolled?{a:'move',k:pick(G)}:{a:'roll'}),600)}
 setInterval(()=>{
@@ -116,16 +117,16 @@ for(let i=0;i<4;i++)$('#p'+i).classList.toggle('speaking',Date.now()<(speakingUn
 if($('#modal').classList.contains('on')&&$('#mb').classList.contains('voice-panel'))updateVoicePanel();
 },250);
 function act(o){if(!G||busy||sent||G.winner!=null)return;
-if(mode=='on'){if(ws&&ws.readyState==1){sent=true;setTimeout(()=>sent=false,2500);send({...o,seq:G.seq})}return}
+if(mode=='on'){if(ws&&ws.readyState==1){sent=true;setTimeout(()=>sent=false,2500);if(o.a=='roll'){const d=dieEl(cur(G));d.classList.remove('spin');void d.offsetWidth;d.classList.add('spin')}send({...o,seq:G.seq})}return}
 const g=JSON.parse(JSON.stringify(G)),ev=o.a=='roll'?(g.rolled?[]:roll(g)):[move(g,o.k)];if(!ev.length)return;g.seq++;push({g,ev})}
 function tapDice(p){if(!G||(p!==undefined&&p!==cur(G)))return;if(mine()&&!G.rolled)act({a:'roll'})}
 cv.onclick=e=>{if(!mine()||!G.rolled||busy)return;const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*15,py=(e.clientY-b.top)/b.height*15,ms=mv(G,cur(G));
 const near=ms.map(k=>{const[a,c]=pos(cur(G),k);return[Math.hypot(a-px,c-py),k]}).sort((a,b)=>a[0]-b[0])[0];if(near&&near[0]<1)act({a:'move',k:near[1]})};
-function enter(){show('game');if(window.HBChat){HBChat.init({send:p=>send({a:'chat',...p}),myColor:()=>CN[mySeat]?CN[mySeat].toLowerCase():'red',anchors:{red:'#p0',green:'#p1',yellow:'#p2',blue:'#p3'}});HBChat.setVisible(mode=='on')}$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';
+function enter(){show('game');if(window.HBChat){HBChat.init({send:p=>send({a:'chat',...p}),myColor:()=>CN[mySeat]?CN[mySeat].toLowerCase():'red',anchors:{red:'#p0',green:'#p1',yellow:'#p2',blue:'#p3'}});HBChat.setVisible(mode=='on')}$('#game').classList.toggle('net',mode=='on');$('#mic').style.visibility=$('#fr').style.visibility=mode=='on'?'visible':'hidden';if(mode=='on')micIcon(false);
 try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}}
 function askLeave(){if(G&&G.winner!=null)return leave();openM('<h2>Leave the game?</h2><button class="btn" onclick="leave()">Leave</button><button class="btn" onclick="closeM()">Stay</button>')}
 function leave(){send({a:'leave'});const w=ws;ws=null;if(w)setTimeout(()=>w.close(),100);code='';store('room',null);clearTimeout(retry);clearTimeout(botT);micOff();G=null;Q=[];players=[];closeM();show('home');window.HBChat&&HBChat.setVisible(false)}
 function again(){send({a:'start'})}
 function final(){snd('win');const me=mode=='cpu'?hum[0]:mySeat,position=G.fin.indexOf(me),place=position<0?'Out':['1st','2nd','3rd','4th'][position],st=(G.stats||[])[me]||{moves:0,captures:0,sixes:0},result=position===0?'Won':position<0?'Out':'Rank '+(position+1),historyType=mode=='cpu'?'Offline':gameType;
 save('hbhist',[{d:Date.now(),m:historyType,r:result,moves:st.moves,captures:st.captures,sixes:st.sixes},...load('hbhist',[])].slice(0,500));
-openM(`<h1>🏆</h1><p style="color:${C[me]};font-size:21px;font-weight:700">${place} · ${esc(G.names[me])}</p><p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p><div style="max-height:30vh;overflow:auto">${[...G.fin,...G.seats.filter(o=>!G.fin.includes(o))].map((o,i)=>{const x=(G.stats||[])[o]||{moves:0,captures:0,sixes:0},pc=Math.round(G.t[o].reduce((a,q)=>a+Math.max(0,q),0)/224*100);return`<p style="margin:6px 0;color:${C[o]}"><b>${i+1}. ${esc(G.names[o])}${o===me?' (You)':''} · ${pc}%</b><br><small style="color:#fff">Captures ${x.captures} · Moves ${x.moves} · Sixes ${x.sixes}</small></p>`}).join('')}</div><div class="result-stats"><b>Your game stats</b><span>Pieces captured: ${st.captures}</span><span>Moves made: ${st.moves}</span><span>Sixes rolled: ${st.sixes}</span></div>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
+openM(`<h1>🏆</h1><p style="color:${C[me]};font-size:21px;font-weight:700">${place} · ${mode=='on'?CN[me]:esc(G.names[me])}</p><p>⏱ ${Math.round((Date.now()-G.start)/60000)} min</p><div style="max-height:30vh;overflow:auto">${[...G.fin,...G.seats.filter(o=>!G.fin.includes(o))].map((o,i)=>{const x=(G.stats||[])[o]||{moves:0,captures:0,sixes:0},pc=Math.round(G.t[o].reduce((a,q)=>a+Math.max(0,q),0)/224*100);return`<p style="margin:6px 0;color:${C[o]}"><b>${i+1}. ${mode=='on'?CN[o]:esc(G.names[o])}${mode=='on'&&o===me?' (You)':''} · ${pc}%</b><br><small style="color:#fff">Captures ${x.captures} · Moves ${x.moves} · Sixes ${x.sixes}</small></p>`}).join('')}</div><div class="result-stats"><b>Your game stats</b><span>Pieces captured: ${st.captures}</span><span>Moves made: ${st.moves}</span><span>Sixes rolled: ${st.sixes}</span></div>${mode=='on'&&host===myId?'<button class="btn" onclick="again()">Play again</button>':''}<button class="btn" onclick="leave()">Home</button>`);$('#mb').dataset.f=1}
