@@ -73,7 +73,9 @@ const extra=r==6||p==56||cap.some(c=>c[0]!=s);
 if(g.t[s].every(q=>q==56)){g.fin.push(s);if(g.fin.length>=g.seats.length-1){g.seats.forEach(o=>g.fin.includes(o)||g.fin.push(o));g.winner=g.fin[0]}else next(g)}
 else if(extra){g.rolled=false;if(r!=6)g.sixes=0}else next(g);
 return{e:'move',s,k,r,p0,cap}}
-function roll(g){const s=cur(g),v=rnd(),ev=[{e:'roll',s,v}];if(v==6)statsFor(g,s).sixes++;g.roll=v;g.rolled=true;if(v==6)g.sixes++;const ms=mv(g,s);if(g.sixes==3||!ms.length)next(g);else if(new Set(ms.map(k=>g.t[s][k])).size==1)ev.push(move(g,ms[0]));return ev}
+// Fair start: with no token out, after 5 turns without a 6 the next roll is a 6
+function openRule(g,s,v){const home=g.t[s].some(p=>p<0)&&g.t[s].every(p=>p<0||p>=56);g.dry=g.dry||{};if(home&&v!=6&&(g.dry[s]||0)>=5)v=6;g.dry[s]=home&&v!=6?(g.dry[s]||0)+1:0;return v}
+function roll(g){const s=cur(g),v=openRule(g,s,rnd()),ev=[{e:'roll',s,v}];if(v==6)statsFor(g,s).sixes++;g.roll=v;g.rolled=true;if(v==6)g.sixes++;const ms=mv(g,s);if(g.sixes==3||!ms.length)next(g);else if(new Set(ms.map(k=>g.t[s][k])).size==1)ev.push(move(g,ms[0]));return ev}
 // ---------- turns & animation ----------
 function push(m){Q.push(m);pump()}
 async function pump(){if(busy)return;busy=true;
