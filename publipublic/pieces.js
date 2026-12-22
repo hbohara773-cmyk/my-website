@@ -22,7 +22,7 @@ function draw(t){requestAnimationFrame(draw);if(!G)return;const W=cv.width,s=W/1
 x.textBaseline='middle';x.textAlign='center';
 for(const i of G.seats){const[bx,by]=BO[i],rk=G.fin.indexOf(i);
 if(cur(G)==i&&G.winner==null){x.strokeStyle='#fff';x.lineWidth=s*(.12+.06*Math.sin(t/200));x.strokeRect((bx+.12)*s,(by+.12)*s,5.76*s,5.76*s)}
-x.fillStyle='#140a3a';x.font=`700 ${s*.5}px Fredoka,sans-serif`;x.fillText(G.names[i]+(rk>=0?' '+medal(rk):''),(bx+3)*s,(by+4.78)*s,4*s)}
+x.fillStyle='#140a3a';x.font=`700 ${s*.5}px Fredoka,sans-serif`;x.fillText((mode=='on'?CN[i]:G.names[i])+(rk>=0?' '+medal(rk):''),(bx+3)*s,(by+4.78)*s,4*s)}
 const L=[],grp={};G.seats.forEach(i=>[0,1,2,3].forEach(k=>{const[a,b]=pos(i,k),key=G.t[i][k]<0?i+'b'+k:a+','+b;(grp[key]=grp[key]||[]).push(L.length);L.push({i,k,a,b,key})}));
 const ms=G.rolled&&mine()&&!busy?mv(G,cur(G)):[];
 while(FP.length&&t-FP[0][3]>650)FP.shift();
