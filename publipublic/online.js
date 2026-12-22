@@ -3,7 +3,7 @@ var hbResuming=false; // true while auto-rejoining after the app was closed
 function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 var matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
-function online(){openM('<h2>🌐 Find a match</h2><p>Search for up to 30 seconds. Four players start immediately; groups of two or three start when the timer ends. If only one player is online, the search keeps waiting for another player.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
+function online(){openM('<h2>🌐 Find a match</h2><p>Search takes up to 30 seconds. A match of four players starts as soon as it is ready.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
 function findMatch(){
 if(matchWs&&matchWs.readyState<2)return;
 openM('<h2>Finding players…</h2><p id="match-status">Connecting to matchmaking…</p><button class="btn" onclick="cancelMatch()">Cancel search</button>');
