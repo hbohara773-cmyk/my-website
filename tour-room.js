@@ -1,7 +1,7 @@
 // Tournament match room (no coins). Rules are copied from the Vortex board.
 import { getUser } from './vortex-api.js';
 const ST = [0, 13, 26, 39], SAFE = [0, 8, 13, 21, 26, 34, 39, 47];
-const TURN_MS = 15000, QUEUE_MS = 60000, MATCH_MS = 30000, START_MS = 30000, ROOM_MS = 600000;
+const TURN_MS = 15000, JOIN_MS = 300000, QUEUE_MS = 60000, MATCH_MS = 30000, START_MS = 30000, ROOM_MS = 600000;
 const LAYOUT = { 2: [0, 2], 3: [0, 1, 2], 4: [0, 1, 2, 3] };
 const AL = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const enc = new TextEncoder();
@@ -92,7 +92,8 @@ export class TourRoom {
   async fetch(request) {
     const code = new URL(request.url).pathname.split('/').pop(), st = this.state.storage;
     if (new URL(request.url).pathname.startsWith('/state/')) { const G = await st.get('G'); return Response.json(G && G.game ? pubG(G.game) : null); }
-    if (request.headers.get('Upgrade') !== 'websocket') return new Response('Not found', { status: 404 });
+    const open = new URL(request.url).pathname.startsWith('/open/'); // server बाट मात्र (cron)
+    if (!open && request.headers.get('Upgrade') !== 'websocket') return new Response('Not found', { status: 404 });
     await this.run(async () => {
       if (await st.get('G')) return;
       const m = await this.env.TDB.prepare('SELECT * FROM t_match WHERE code=? AND rank IS NULL').bind(code).first();
@@ -101,6 +102,13 @@ export class TourRoom {
       const sd = crypto.getRandomValues(new Uint8Array(32));
       await st.put('G', { code, tid: m.tid, round: m.round, seed: hex(sd), rolls: [], cs: code, players: list.map((p, i) => ({ uid: p.uid, name: p.name, seat: seats[i] })) });
     });
+    if (open) {
+      await this.run(async () => {
+        const G = await st.get('G');
+        if (G && !G.game && !G.final && !(await st.getAlarm())) await st.setAlarm(Date.now() + JOIN_MS);
+      });
+      return new Response('ok');
+    }
     const [client, server] = Object.values(new WebSocketPair());
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ stage: 'new' });
@@ -130,7 +138,10 @@ export class TourRoom {
       pl.here = true;
       const started = !G.game && G.players.every(p => p.here);
       if (started) await this.begin(G); else await st.put('G', G);
-      if (!G.game && !(await st.getAlarm())) await st.setAlarm(Date.now() + 120000);
+      if (!G.game) {
+        const at = await st.getAlarm(), soon = Date.now() + 120000;
+        if (!at || at > soon) await st.setAlarm(soon);
+      }
       this.send(ws, { a: 'welcome', seat: pl.seat, players: pubPlayers(G), g: G.game ? pubG(G.game) : null, rank: G.final || null, serverNow: Date.now() });
       if (started) this.broadcast({ a: 'state', g: pubG(G.game), ev: [], serverNow: Date.now() });
       return;
@@ -231,6 +242,12 @@ export class TourRoom {
     return this.run(async () => {
       const G = await this.state.storage.get('G');
       if (!G || G.final) return;
+      if (!G.game && !G.players.some(p => p.here)) {
+        G.final = [];
+        await this.state.storage.put('G', G);
+        await this.env.TDB.prepare('UPDATE t_match SET rank=? WHERE code=? AND rank IS NULL').bind('[]', G.code).run();
+        return;
+      }
       if (!G.game) { await this.begin(G); return this.broadcast({ a: 'state', g: pubG(G.game), ev: [], serverNow: Date.now() }); }
       if (G.game.deadline > Date.now()) return this.state.storage.setAlarm(G.game.deadline);
       return this.timeout(G);
