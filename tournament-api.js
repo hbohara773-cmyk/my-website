@@ -59,23 +59,44 @@ async function makeRound(db, tid) {
     db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid),
     ...list.map(p => note(db, p.uid, 'Your round ' + (last + 1) + ' match is ready. Open Tournament and tap Play my match.'))]);
 }
+// 10-minute lobby: 4 players start at once; 2-3 start after the wait (90s first wave, then 2 min)
+const span = t => (t.checkin || 10) * 60000;
+const newCode = () => 'T' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
+async function lobby(db, t) {
+  if ((await stops(db)).match) return;
+  for (let i = 0; i < 50; i++) {
+    const now = Date.now(), closed = now >= (t.live_at || t.start) + span(t);
+    const w = (await db.prepare('SELECT checked FROM t_reg WHERE tid=? AND checked>1 ORDER BY checked').bind(t.id).all()).results;
+    const made = (await db.prepare('SELECT COUNT(*) n FROM t_match WHERE tid=? AND round=1').bind(t.id).first()).n;
+    const bye = closed && w.length === 1 && made > 0;
+    if (!bye && !(w.length >= 4 || (w.length >= 2 && (closed || now - w[0].checked >= (made ? 120000 : 90000))))) return;
+    const g = (await db.prepare('UPDATE t_reg SET checked=1 WHERE rowid IN (SELECT rowid FROM t_reg WHERE tid=? AND checked>1 ORDER BY checked LIMIT 4) RETURNING uid,name').bind(t.id).all()).results;
+    if (!g.length || (g.length < 2 && !bye)) { for (const p of g) await db.prepare('UPDATE t_reg SET checked=? WHERE tid=? AND uid=?').bind(w[0].checked, t.id, p.uid).run(); return; }
+    await db.batch([db.prepare('INSERT OR IGNORE INTO t_round VALUES(?,1)').bind(t.id),
+      db.prepare('INSERT INTO t_match(code,tid,round,players,rank) VALUES(?,?,1,?,?)').bind(newCode(), t.id, JSON.stringify(g), bye ? JSON.stringify(g) : null),
+      ...g.map(p => note(db, p.uid, bye ? t.name + ': no opponent this wave, you move to the next round.' : 'Your match is ready. Open Tournament and play now.'))]);
+  }
+}
 // server-side schedule: runs every minute (cron) and when the tournament list is opened
 export async function tick(env) {
   const db = env.TDB; if (!db) return;
   await setup(db);
-  const now = Date.now(), rows = (await db.prepare("SELECT * FROM t_list WHERE auto=1 AND status IN ('upcoming','open','live')").all()).results;
+  const now = Date.now(), rows = (await db.prepare("SELECT * FROM t_list WHERE start>0 AND status IN ('upcoming','open','live')").all()).results;
   for (const t of rows) {
     if (t.status !== 'live') {
-      if (t.start && now >= t.start) {
+      if (now >= t.start && now < t.start + span(t)) {
         const r = await db.prepare("UPDATE t_list SET status='live',live_at=? WHERE id=? AND status IN ('upcoming','open')").bind(now, t.id).run();
-        if (r.meta.changes) await noteAll(db, t.id, t.name + ' is live!' + (t.checkin ? ' Check in within ' + t.checkin + ' minutes.' : '')).run();
+        if (r.meta.changes) await noteAll(db, t.id, t.name + ' is live!' + (t.checkin ? ' Join within ' + t.checkin + ' minutes.' : ' Join within 10 minutes.')).run();
       } else if (t.status === 'upcoming' && t.reg_open && now >= t.reg_open && (!t.reg_close || now < t.reg_close))
         await db.prepare("UPDATE t_list SET status='open' WHERE id=?").bind(t.id).run();
       else if (t.status === 'open' && t.reg_close && now >= t.reg_close)
         await db.prepare("UPDATE t_list SET status='upcoming' WHERE id=?").bind(t.id).run();
-    } else if (now >= (t.live_at || t.start) + t.checkin * 60000) {
+    } else {
+      await lobby(db, t);
+      if (now < (t.live_at || t.start) + span(t)) continue;
       const err = await makeRound(db, t.id);
-      if (err && err.startsWith('At least')) await db.prepare("UPDATE t_list SET status='cancelled' WHERE id=?").bind(t.id).run();
+      const status = err && err.startsWith('At least') ? 'cancelled' : err && err.startsWith('The final') ? 'completed' : '';
+      if (status) await db.prepare('UPDATE t_list SET status=? WHERE id=?').bind(status, t.id).run();
     }
   }
 }
@@ -179,9 +200,23 @@ export async function handleTour(request, env, url) {
   if (p === 'api/checkin' && post) {
     const st = await stops(db); if (st.checkin) return J({ error: st.msg }, 503);
     const t = await db.prepare("SELECT * FROM t_list WHERE id=? AND status='live'").bind(int(b.tid)).first();
-    if (!t || Date.now() > (t.live_at || t.start) + t.checkin * 60000) return J({ error: 'Check-in is closed' }, 400);
-    const r = await db.prepare("UPDATE t_reg SET checked=1 WHERE tid=? AND uid=? AND status='approved'").bind(t.id, u.uid).run();
-    return r.meta.changes ? J({ ok: true }) : J({ error: 'You are not approved for this tournament' }, 400);
+    if (!t) return J({ error: 'The tournament is not live' }, 400);
+    const r = await db.prepare("SELECT status,checked FROM t_reg WHERE tid=? AND uid=?").bind(t.id, u.uid).first();
+    if (!r || r.status !== 'approved') return J({ error: 'You are not approved for this tournament' }, 400);
+    const left = (t.live_at || t.start) + span(t) - Date.now();
+    if (!r.checked) {
+      if (left <= 0) return J({ error: 'You are late. Joining is closed.' }, 400);
+      await db.prepare('UPDATE t_reg SET checked=? WHERE tid=? AND uid=?').bind(Date.now(), t.id, u.uid).run();
+    }
+    await lobby(db, t);
+    const m = await db.prepare('SELECT code FROM t_match WHERE tid=? AND rank IS NULL AND instr(players,?)>0').bind(t.id, '"uid":"' + u.uid + '"').first();
+    const w = await db.prepare('SELECT COUNT(*) n, MIN(checked) f, (SELECT COUNT(*) FROM t_match WHERE tid=?1) made FROM t_reg WHERE tid=?1 AND checked>1').bind(t.id).first();
+    return J({ code: m && m.code, waiting: w.n, next: w.f ? Math.max(0, Math.ceil((w.f + (w.made ? 120000 : 90000) - Date.now()) / 1000)) : 0 });
+  }
+  if (p === 'api/profile') {
+    const rows = (await db.prepare('SELECT mobile,district,age,guardian FROM t_reg WHERE uid=? ORDER BY created DESC').bind(u.uid).all()).results;
+    const pick = k => rows.map(r => r[k]).find(Boolean) || '';
+    return J({ mobile: await unlock(env, pick('mobile')), district: pick('district'), age: pick('age'), guardian: pick('guardian') });
   }
   if (p === 'api/register' && post) {
     const t = await db.prepare('SELECT * FROM t_list WHERE id=?').bind(int(b.tid)).first();
