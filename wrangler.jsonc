@@ -14,6 +14,7 @@
       { "name": "TOUR", "class_name": "TourRoom" }
     ]
   },
+  "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [
     {
       "binding": "DB",
