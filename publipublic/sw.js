@@ -1,28 +1,11 @@
-const CACHE = 'hb-ludo-v10';
+const CACHE = 'hb-ludo-v11';
 
-const FILES = [
-  './',
-  './index.html',
-  './manifest.json',
-  './style.css?v=5',
-  './loading.js?v=1',
-  './home.js?v=27',
-  './sound.js?v=27',
-  './profile.js?v=27',
-  './board.js?v=27',
-  './pieces.js?v=27',
-  './game.js?v=27',
-  './online.js?v=27',
-  './back.js?v=27',
-  './chat.js?v=27',
-  './hb-ludo-app-icon-192.png',
-  './hb-ludo-app-icon-512.png'
-];
+const FILES = ['./', './manifest.json', './hb-ludo-app-icon-192.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE).then(cache =>
-      cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))
+      cache.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })))
     )
   );
   self.skipWaiting();
@@ -47,7 +30,7 @@ self.addEventListener('fetch', event => {
 
   // Network-first: पुरानो र नयाँ फाइल मिसिन नदिन
   event.respondWith(
-    fetch(event.request, { cache: 'reload' })
+    fetch(event.request, { cache: 'no-cache' })
       .then(res => {
         if (res && res.status === 200) {
           const copy = res.clone();
