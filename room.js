@@ -37,8 +37,10 @@ function removeSeat(g,seat){
     g.rolled=false;g.sixes=0;
   }
 }
+// Fair start: with no token out, after 5 turns without a 6 the next roll is a 6
+function openRule(g,s,v){const home=g.t[s].some(p=>p<0)&&g.t[s].every(p=>p<0||p>=56);g.dry=g.dry||{};if(home&&v!=6&&(g.dry[s]||0)>=5)v=6;g.dry[s]=home&&v!=6?(g.dry[s]||0)+1:0;return v}
 function doRoll(g){
-  const s=cur(g),v=1+Math.floor(Math.random()*6);
+  const s=cur(g),v=openRule(g,s,1+Math.floor(Math.random()*6));
   if(v==6)statsFor(g,s).sixes++;
   g.roll=v;g.rolled=true;if(v==6)g.sixes++;
   const ms=mv(g,s);
