@@ -84,16 +84,16 @@ const oProfile=window.profile;window.profile=()=>{oProfile();if(!fbUser)return;c
 if(q.has('register')){sessionStorage.setItem('hbreg',q.get('register')||'0');q.delete('register');history.replaceState(history.state,'',location.pathname+(q.toString()?'?'+q:''))}
 const want=sessionStorage.getItem('hbreg');if(want===null)return;
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),logged=()=>typeof fbUser!=='undefined'&&!!fbUser;
-await wait(1800);for(let i=0;i<10&&!logged();i++)await wait(300);
-try{rows=(await call('list')).rows}catch(e){return toast(e.message)}
+const ready=()=>window.hbRegReady&&hbRegReady();
+try{rows=(await call('list')).rows}catch(e){ready();return toast(e.message)}
 const t=rows.find(x=>x.id==want)||rows.find(x=>x.status==='open')||rows.find(x=>!['completed','cancelled'].includes(x.status));
-if(!t){sessionStorage.removeItem('hbreg');return toast('No tournament available right now')}
+if(!t){sessionStorage.removeItem('hbreg');ready();return toast('No tournament available right now')}
 window.show('tour');
-await detail(t.id);
+await detail(t.id);ready();
 // log in नभएको भए, log in भएपछि फेरि Register पेज खोल्ने
 for(let i=0;i<180&&!logged();i++)await wait(1000);
 if(!logged())return;
 sessionStorage.removeItem('hbreg');
-if(document.getElementById('tour').classList.contains('on')&&!document.getElementById('tr'))await detail(t.id);
+if(document.getElementById('tour').classList.contains('on')&&!document.getElementById('tr')){closeM();await detail(t.id)}
 })();
 })();
