@@ -2,6 +2,8 @@ import{botPlayers,bestMove,botReaction,botReply}from'./bot.js';
 const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47];
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_LIFE=300000; // 5 minutes to start the game
+// Quick Match starts 2-3.5s after the first player (at once when 4 real players are waiting)
+const matchWait=()=>2000+Math.floor(Math.random()*1500);
 const abs=(s,p)=>(ST[s]+p)%52;
 const cur=g=>g.seats[g.turn];
 const pub=ps=>ps.map(({pid,bot,talk,...r})=>r); // bot flag stays on the server
@@ -22,7 +24,7 @@ function nextTurn(g){if(g.winner!=null||!g.seats.length)return;do g.turn=(g.turn
 function armTurn(g,now=Date.now()){
   if(g.winner!=null){g.deadline=0;g.phase='done';return}
   g.phase=g.rolled?'move':'roll';
-  g.deadline=now+10000;
+  g.deadline=Math.ceil(now)+10000;
 }
 function statsFor(g,seat){g.stats=g.stats||[0,1,2,3].map(()=>({moves:0,captures:0,sixes:0}));return g.stats[seat]}
 function makeGame(players){
@@ -174,7 +176,7 @@ export class Room {
     }else if(auto&&!g){
       auto.firstJoined=auto.firstJoined||Date.now();
       await this.state.storage.put('autoMatch',auto);
-      await this.state.storage.setAlarm(auto.firstJoined+5000);
+      await this.state.storage.setAlarm(auto.firstJoined+2500);
     }
     const host=hostOf(players);
     const pair=new WebSocketPair(),[client,server]=Object.values(pair);
@@ -203,16 +205,15 @@ export class Room {
       if(old)try{old.close(1000,'reconnected')}catch{}
       queue=queue.filter(q=>q.pid!==pid);
     }
-    queue.push({id,pid,name,joined:previous?previous.joined:Date.now()});
+    queue.push({id,pid,name,startAt:previous&&previous.startAt?previous.startAt:Date.now()+matchWait()});
     await this.state.storage.put('queue',queue);
     await this.broadcastQueue(queue);
-    await this.assignFullMatches(queue);
-    const remaining=(await this.state.storage.get('queue'))||[];
-    if(remaining.length)await this.state.storage.setAlarm(Math.max(Date.now()+1000,remaining[0].joined+30000));
+    await this.assignFullMatches();
+    await this.armQueue();
     return new Response(null,{status:101,webSocket:client});
   }
   async broadcastQueue(queue){
-    const now=Date.now(),remaining=queue.length?Math.max(0,30000-(now-queue[0].joined)):0;
+    const now=Date.now(),remaining=queue.length?Math.max(0,(queue[0].startAt||now)-now):0;
     const body=JSON.stringify({a:'queue',players:queue.length,remaining,serverNow:now});
     const queued=new Set(queue.map(q=>q.id));
     for(const ws of this.state.getWebSockets()){
@@ -221,13 +222,29 @@ export class Room {
       try{ws.send(body)}catch{}
     }
   }
-  async assignFullMatches(queue){
-    while(queue.length>=4){
-      const group=queue.splice(0,4);
-      if(!await this.assignMatch(group)){queue.unshift(...group);break}
-    }
+  // one alarm helper: whole milliseconds, always in the future
+  async arm(t){await this.state.storage.setAlarm(Math.max(Date.now()+50,Math.ceil(t)))}
+  async armQueue(){
+    const queue=(await this.state.storage.get('queue'))||[];
+    if(queue.length)await this.arm(queue[0].startAt||Date.now());
+  }
+  // take players out of the queue BEFORE creating the room, so a player who joins meanwhile is not lost
+  async startGroup(size){
+    const queue=(await this.state.storage.get('queue'))||[];
+    const group=queue.splice(0,size);
     await this.state.storage.put('queue',queue);
-    await this.broadcastQueue(queue);
+    if(!group.length)return false;
+    if(await this.assignMatch(group))return true;
+    const later=(await this.state.storage.get('queue'))||[];
+    group.forEach(q=>q.startAt=Date.now()+1500);
+    await this.state.storage.put('queue',[...group,...later]);
+    return false;
+  }
+  async assignFullMatches(){
+    while(((await this.state.storage.get('queue'))||[]).length>=4){
+      if(!await this.startGroup(4))break;
+    }
+    await this.broadcastQueue((await this.state.storage.get('queue'))||[]);
   }
   async assignMatch(group){
     group=group.filter(q=>this.state.getWebSockets().some(s=>(s.deserializeAttachment()||{}).id===q.id));
@@ -276,7 +293,7 @@ export class Room {
       ws.serializeAttachment({id,mutes:m});
       return;
     }
-    if(d.a=='ping'){try{ws.send(JSON.stringify({a:'pong',t:d.t}))}catch{}return}
+    if(d.a=='ping'){try{ws.send(JSON.stringify({a:'pong',t:d.t}))}catch{}await this.watchdog();return}
     if(att.matchmaking){
       if(d.a=='cancel'){
         const queue=(await this.state.storage.get('queue')||[]).filter(q=>q.id!==att.id);
@@ -374,7 +391,7 @@ export class Room {
       const queue=(await this.state.storage.get('queue')||[]).filter(q=>q.id!==id);
       await this.state.storage.put('queue',queue);
       await this.broadcastQueue(queue);
-      if(queue.length)await this.state.storage.setAlarm(Math.max(Date.now()+1000,queue[0].joined+30000));
+      await this.armQueue();
       return;
     }
     if(!id)return;
@@ -392,18 +409,37 @@ export class Room {
   }
   async webSocketError(ws){try{ws.close(1011,'error')}catch{}}
   async alarm(){
+    if(this.running)return;
+    this.running=true;
+    try{await this.tick()}
+    catch(err){console.error('alarm failed',err);await this.arm(Date.now()+1000)} // never let the game die
+    finally{this.running=false}
+  }
+  // backup: if an alarm was lost, the next ping from a player restarts the game
+  async watchdog(){
+    const st=this.state.storage,now=Date.now();
+    if(await st.get('matchmaker')){
+      const q=(await st.get('queue'))||[];
+      if(q.length&&now>(q[0].startAt||0)+1000)await this.alarm();
+      return;
+    }
+    const g=await st.get('g');
+    if(!g||g.winner!=null||!g.deadline)return;
+    const players=(await st.get('players'))||[];
+    const bot=players.some(x=>x.bot&&!x.out&&x.seat===cur(g));
+    const due=bot?(await st.get('botAt'))||0:g.deadline;
+    if(now>due+1500)await this.alarm();
+  }
+  async tick(){
     if(await this.state.storage.get('matchmaker')){
-      let queue=(await this.state.storage.get('queue')||[]).filter(q=>this.state.getWebSockets().some(s=>(s.deserializeAttachment()||{}).id===q.id));
-      await this.assignFullMatches(queue);
-      queue=(await this.state.storage.get('queue'))||[];
-      // start only when the first player has really waited 30 seconds
-      if(queue.length&&Date.now()>=queue[0].joined+29500){
-        const group=queue.splice(0,queue.length);
-        if(!await this.assignMatch(group)){queue.unshift(...group);queue[0].joined=Date.now()}
-      }
+      const open=new Set(this.state.getWebSockets().map(s=>(s.deserializeAttachment()||{}).id));
+      const queue=((await this.state.storage.get('queue'))||[]).filter(q=>open.has(q.id));
       await this.state.storage.put('queue',queue);
-      await this.broadcastQueue(queue);
-      if(queue.length)await this.state.storage.setAlarm(Math.max(Date.now()+1000,queue[0].joined+30000));
+      await this.assignFullMatches();
+      const rest=(await this.state.storage.get('queue'))||[];
+      if(rest.length&&(rest[0].startAt||0)-Date.now()<=30)await this.startGroup(4);
+      await this.broadcastQueue((await this.state.storage.get('queue'))||[]);
+      await this.armQueue();
       return;
     }
     let g=(await this.state.storage.get('g'))||null;
@@ -436,7 +472,7 @@ export class Room {
       }else{
         // no real player connected: no bot game
         if(Date.now()-(auto.firstJoined||0)>60000)await this.state.storage.delete('autoMatch');
-        else await this.state.storage.setAlarm(Date.now()+5000);
+        else await this.arm(Date.now()+2000);
       }
       return;
     }
@@ -447,10 +483,15 @@ export class Room {
       if(!humans(players).length)return; // every real player is gone: bots stop
       if(players.some(x=>x.bot&&!x.out&&x.seat===seat)){
         const at=(await this.state.storage.get('botAt'))||0;
-        if(at>now){await this.state.storage.setAlarm(at);return}
+        if(at-now>30){await this.arm(at);return}
         let ev=[];
         if(!g.rolled)ev=doRoll(g);
-        else{const k=bestMove(g,doMove);if(k===null)nextTurn(g);else ev=doMove(g,k)}
+        else{
+          let k=null;
+          try{k=bestMove(g,doMove)}catch(err){console.error('bestMove',err)}
+          if(k===null)k=chooseBotMove(g);
+          if(k===null)nextTurn(g);else ev=doMove(g,k);
+        }
         g.seq=(g.seq||0)+1;
         armTurn(g,now);
         await this.state.storage.put('g',g);
@@ -460,7 +501,7 @@ export class Room {
         return;
       }
     }
-    if(g.deadline>now){await this.state.storage.setAlarm(g.deadline);return}
+    if(g.deadline-now>30){await this.arm(g.deadline);return}
     g.miss=g.miss||[0,0,0,0];
     g.miss[seat]=(g.miss[seat]||0)+1;
     const p=players.find(x=>x.seat===seat&&!x.out);
@@ -482,6 +523,11 @@ export class Room {
         else nextTurn(g);
       }
     }
+    if(g.winner==null&&players.some(x=>x.bot)&&!humans(players).some(x=>g.seats.includes(x.seat))){
+      const score=s=>g.t[s].reduce((a,q)=>a+Math.max(0,q),0);
+      const rank=g.seats.filter(s=>!g.fin.includes(s)).sort((a,b)=>score(b)-score(a));
+      g.fin.push(...rank);g.winner=g.fin[0];
+    }
     g.seq=(g.seq||0)+1;
     armTurn(g,now);
     await this.state.storage.put('players',players);
@@ -495,16 +541,17 @@ export class Room {
     const st=this.state.storage;
     const bots=players.some(x=>x.bot);
     if(g.winner!=null||!g.deadline||(bots&&!humans(players).length)){await st.deleteAlarm();return}
-    if(!players.some(x=>x.bot&&!x.out&&x.seat===cur(g))){await st.setAlarm(g.deadline);return}
-    // wait for the previous animation to finish on the players' screens
-    let wait=g.rolled?700+Math.random()*1300:900+Math.random()*1600;
+    if(!players.some(x=>x.bot&&!x.out&&x.seat===cur(g))){await this.arm(g.deadline);return}
+    // short "human" pause, after the previous animation has finished on the players' screens
+    let wait=g.rolled?250+Math.random()*350:350+Math.random()*500;
+    if(!g.seq)wait+=900; // first turn: let the board open
     for(const x of ev){
       if(x.e==='roll')wait+=650;
-      if(x.e==='move')wait+=x.r*160+(x.cap.length?1300:150);
+      if(x.e==='move')wait+=(x.p0<0?300:x.r*160)+(x.cap.length?1300:0);
     }
-    const at=Date.now()+Math.min(wait,8000);
+    const at=Math.ceil(Date.now()+Math.min(wait,5000));
     await st.put('botAt',at);
-    await st.setAlarm(at);
+    await this.arm(at);
   }
   say(r){
     if(!r)return;
