@@ -9,7 +9,7 @@
 <meta property="og:image" content="https://wispy-tooth-a98a.hbohara773.workers.dev/hb-ludo-app-icon-512.png">
 <meta property="og:type" content="website">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head><body><script src="loading.js?v=3"></script><div id="app">
 <div id="home" class="scr on">
 <button id="me" onclick="profile()"><span id="av"></span></button>
@@ -26,7 +26,7 @@
 <div id="lobby" class="scr"><div class="row"><button class="ib" onclick="leave()">←</button><h2>Room</h2><span id="lobby-live" class="live-badge">LIVE</span></div>
 <div class="card">Share this code<b id="rc" style="font-size:42px;color:#f7c815;letter-spacing:5px"></b><button class="btn" onclick="navigator.clipboard.writeText(code);toast('Code copied')">Copy code</button></div>
 <div class="card" id="pl"></div><p id="room-status"></p><button class="btn" id="sb" onclick="send({a:'start'})">Start game</button></div>
-<div id="game" class="scr"><div class="row" style="justify-content:space-between"><div><button class="ib" id="mic" aria-label="Toggle microphone" title="Microphone off" onclick="togMic()">🔇</button> <button class="ib" id="fr" aria-label="Friends sound controls" title="Friends sound controls" onclick="friends()">🔊</button></div><span id="live" class="live-badge">LIVE</span><span id="ping" class="net-status connecting"></span><button class="ib" onclick="askLeave()">✕</button></div>
+<div id="game" class="scr"><div class="row" style="justify-content:space-between"><div class="voice-controls"><button class="ib" id="mic" aria-label="Turn microphone on" title="Microphone off" onclick="togMic()"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"></path></svg></button><button class="ib" id="fr" aria-label="Friends sound controls" title="Friends sound controls" onclick="friends()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4z"></path><path d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"></path></svg></button></div><span id="live" class="live-badge">LIVE</span><span id="ping" class="net-status connecting"></span><button class="ib" onclick="askLeave()">✕</button></div>
 <div class="pods"><div class="pod" id="p0" style="--n:#ff2d55"><div class="slot"><div class="die" id="d0" onclick="tapDice(0)"></div></div><div class="meta"></div></div><div class="pod r" id="p1" style="--n:#2dff7a"><div class="slot"><div class="die" id="d1" onclick="tapDice(1)"></div></div><div class="meta"></div></div></div><canvas id="cv"></canvas><div class="pods"><div class="pod" id="p3" style="--n:#29b6ff"><div class="slot"><div class="die" id="d3" onclick="tapDice(3)"></div></div><div class="meta"></div></div><div class="pod r" id="p2" style="--n:#ffe53b"><div class="slot"><div class="die" id="d2" onclick="tapDice(2)"></div></div><div class="meta"></div></div></div><div id="dice" class="die" onclick="tapDice()"></div><div id="tl"></div></div>
 <div id="modal"><div class="card" id="mb" style="background:#2c1a66"></div></div><div id="toast"></div>
 </div>
@@ -34,7 +34,7 @@
 <script>
 (function(){
 if(window.__hbLoader)return;window.__hbLoader=1;
-const V='40',f=['home','sound','profile','board','pieces','game','online','back','chat','vortex','tour','tour-board','ui','remind'],done={};
+const V='41',f=['home','sound','profile','board','pieces','game','online','back','chat','vortex','tour','tour-board','ui','remind'],done={};
 // सबै file एकैपटक download गर्ने; चल्ने क्रम उही रहन्छ
 f.forEach(n=>{const l=document.createElement('link');l.rel='preload';l.as='script';l.href=n+'.js?v='+V;document.head.appendChild(l)});
 (function load(i,n){
