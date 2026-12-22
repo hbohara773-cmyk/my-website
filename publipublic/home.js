@@ -16,7 +16,7 @@ let fw=0,fh=0;
 function fit(){const w=document.documentElement.clientWidth||innerWidth,h=innerHeight;
 if(w!==fw){fw=w;fh=h}else fh=Math.max(fh,h);
 const k=Math.min(w/400,fh/660),a=$('#app');a.style.height=h/k+'px';a.style.transform=`scale(${k})`;
-if(Math.abs(k-K)>.001){K=k;cv.width=cv.height=Math.round(Math.min(1140,380*K*(devicePixelRatio||1)))}}
+if(Math.abs(k-K)>.001){K=k;cv.width=cv.height=Math.round(Math.min(900,380*K*(devicePixelRatio||1)))}}
 let ft;addEventListener('resize',()=>{clearTimeout(ft);ft=setTimeout(fit,120)});K=0;fit();
 // ---------- offline ----------
 function offline(){openM(`<h2>Offline</h2><p>How many people?</p><div class="row">${[1,2,3,4].map(n=>`<button class="btn" style="flex:1" onclick="botPick(${n})">${n}</button>`).join('')}</div>`)}
