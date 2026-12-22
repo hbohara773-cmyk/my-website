@@ -3,6 +3,7 @@ var hbResuming=false; // true while auto-rejoining after the app was closed
 function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 var matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
+var pingAverage=null,pingCandidate='',pingSamples=0;
 function online(){openM('<h2>🌐 Find a match</h2><p>Your match starts in a few seconds.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
 function findMatch(){
 if(matchWs&&matchWs.readyState<2)return;
@@ -57,8 +58,9 @@ if(!silent)openM('<h2>🎲 HB LUDO</h2><p>'+esc(msg)+'</p><button class="btn" on
 }}
 function lobby(){const rc=$('#rc');if(rc)rc.textContent=code;const active=players.filter(p=>!p.out);const pl=$('#pl');if(pl)pl.innerHTML=active.map(p=>`<p>${esc(p.name)}${p.id===myId?' (You)':''}${p.id===host?' · Host':''}${p.off?' 📴':''}</p>`).join('')+`<p>${active.length}/4</p>`;const status=$('#room-status');if(status)status.textContent='';const sb=$('#sb');if(sb)sb.style.display=host===myId?'':'none'}
 function networkStatus(status){const p=$('#ping');if(p){p.className='net-status '+status;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+ (status==='live'?'LIVE':status==='reconnecting'?'RECONNECTING':'CONNECTING')+'</span>'}const live=$('#lobby-live');if(live)live.classList.toggle('on',status==='live')}
-function networkPing(ms){const state=ms<180?'good':ms<350?'medium':'poor',p=$('#ping');if(!p)return;p.className='net-status '+state;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+(state==='poor'?'WEAK':state==='medium'?'FAIR':'LIVE')+'</span>'}
-function begin(c,matched=false){mode='on';gameType=matched?'Online':'Friends';code=c;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
+function networkPing(ms){pingAverage=pingAverage==null?ms:pingAverage*.7+ms*.3;const state=pingAverage<250?'good':pingAverage<500?'medium':'poor';if(state!==pingCandidate){pingCandidate=state;pingSamples=1}else pingSamples++;if(pingSamples<2)return;const p=$('#ping');if(!p)return;p.className='net-status '+state;p.innerHTML='<i class="tower"><b></b><b></b><b></b><b></b></i><span>'+(state==='poor'?'WEAK':state==='medium'?'FAIR':'LIVE')+'</span>'}
+function micIcon(on){const m=$('#mic');if(!m)return;m.innerHTML=on?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"></path></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8M3 3l18 18"></path></svg>';m.title=on?'Microphone on':'Microphone off';m.setAttribute('aria-label',on?'Turn microphone off':'Turn microphone on')}
+function begin(c,matched=false){mode='on';gameType=matched?'Online':'Friends';code=c;pingAverage=null;pingCandidate='';pingSamples=0;pid=store('pid')||Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',pid);connect()}
 async function createRoom(){
 const button=document.querySelector('#room .big');
 if(button)button.disabled=true;
@@ -96,12 +98,12 @@ proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(!ws||ws.read
 if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.022:.007)){hang=14;if(!talking){talking=true;send({a:'speaking',on:true})}}
 if(hang<=0){if(talking){talking=false;send({a:'speaking',on:false})}prev=f.slice();pend=[];return}hang--;
 if(prev){pend.push(...prev);prev=null}pend.push(...f);
-if(ws.bufferedAmount>12000){pend=[];prev=f.slice();return}
-const low=ws.bufferedAmount>1800?1:0,r=a.sampleRate/(low?8000:16000),o=new Float32Array(Math.floor(pend.length/r)&~1);
+if(ws.bufferedAmount>3000){pend=[];prev=f.slice();return}
+const low=ws.bufferedAmount>700?1:0,r=a.sampleRate/(low?8000:16000),o=new Float32Array(Math.floor(pend.length/r)&~1);
 for(let i=0;i<o.length;i++){let t=0,n=0;for(let j=Math.floor(i*r);j<Math.floor((i+1)*r);j++){t+=pend[j];n++}o[i]=t/(n||1)}
 pend.splice(0,Math.floor(o.length*r));ws.send(encode(o,low))};
-$('#mic').textContent='🎙️';$('#mic').title='Microphone on'}
-function micOff(){if(talking)send({a:'speaking',on:false});talking=false;[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];const m=$('#mic');if(m){m.textContent='🔇';m.title='Microphone off'}}
+micIcon(true)}
+function micOff(){if(talking)send({a:'speaking',on:false});talking=false;[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];micIcon(false)}
 function friends(){openM('');$('#mb').classList.add('voice-panel');renderFriends()}
 function renderFriends(){
 const list=players.filter(p=>!p.out);
