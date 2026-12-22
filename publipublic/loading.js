@@ -88,3 +88,39 @@
   window.hbDone = hide;               // index.html calls this when all game scripts are loaded
   setTimeout(hide, 10000);            // safety: never get stuck
 })();
+
+/* QR / ?register: game load हुनुअघि नै दर्ता पेज देखाउने */
+(function () {
+  var q = new URLSearchParams(location.search);
+  if (!q.has('register')) return;
+  var want = q.get('register');
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:100000;overflow:auto;background:#12082e;color:#fff;font-family:system-ui,sans-serif;padding:20px;box-sizing:border-box;text-align:center';
+  function add(tag, text, css) {
+    var e = document.createElement(tag);
+    e.textContent = text; e.style.cssText = css || '';
+    box.appendChild(e); return e;
+  }
+  add('h2', '🏆 Tournament Registration');
+  var wait = add('p', 'खुल्दै छ…');
+  document.documentElement.appendChild(box);
+  window.hbRegReady = function () { box.remove(); };
+  setTimeout(window.hbRegReady, 15000);
+  fetch('/tour/api/list').then(function (r) { return r.json(); }).then(function (j) {
+    var rows = j.rows || [];
+    var t = rows.find(function (x) { return x.id == want; }) ||
+      rows.find(function (x) { return x.status === 'open'; }) ||
+      rows.find(function (x) { return x.status !== 'completed' && x.status !== 'cancelled'; });
+    if (!t) { wait.textContent = 'अहिले कुनै tournament छैन'; setTimeout(window.hbRegReady, 2000); return; }
+    wait.remove();
+    function when(n) { return n ? new Date(n).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) : '—'; }
+    add('h3', t.name);
+    if (t.prize_rs > 0) add('p', '💰 PRIZE POOL Rs ' + Number(t.prize_rs).toLocaleString('en-IN'), 'background:#ffc93c;color:#2a1300;font-size:22px;font-weight:700;padding:14px;border-radius:16px');
+    add('p', 'Registration खुल्ने: ' + when(t.reg_open));
+    add('p', 'Registration बन्द हुने: ' + when(t.reg_close));
+    add('p', 'Game सुरु: ' + when(t.start));
+    var b = add('button', '⏳ Register तयार हुँदै…', 'width:100%;padding:15px;font-size:17px;border:0;border-radius:14px;background:#6d45d8;color:#fff;opacity:.7');
+    b.disabled = true;
+    add('p', t.rules || '', 'white-space:pre-wrap;text-align:left;font-size:14px;opacity:.85');
+  }).catch(function () { window.hbRegReady(); });
+})();
