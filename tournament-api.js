@@ -14,6 +14,9 @@ async function setup(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS t_note(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT,text TEXT,created INTEGER)'),
     db.prepare('CREATE TABLE IF NOT EXISTS t_match(code TEXT PRIMARY KEY,tid INTEGER,round INTEGER,players TEXT,rank TEXT)')
   ]);
+  await db.batch(['CREATE TABLE IF NOT EXISTS t_set(k TEXT PRIMARY KEY,v TEXT)', 'CREATE TABLE IF NOT EXISTS t_log(text TEXT,created INTEGER)', 'CREATE TABLE IF NOT EXISTS t_round(tid INTEGER,round INTEGER,PRIMARY KEY(tid,round))'].map(q => db.prepare(q)));
+  for (const c of ['t_list ADD COLUMN reg_open INTEGER DEFAULT 0', 't_list ADD COLUMN reg_close INTEGER DEFAULT 0', 't_list ADD COLUMN checkin INTEGER DEFAULT 0', 't_list ADD COLUMN live_at INTEGER DEFAULT 0', 't_list ADD COLUMN auto INTEGER DEFAULT 0', "t_list ADD COLUMN points TEXT DEFAULT '10,7,4,1'", 't_reg ADD COLUMN checked INTEGER DEFAULT 0'])
+    await db.prepare('ALTER TABLE ' + c).run().catch(() => {});
   ready = true;
 }
 // phone numbers are stored encrypted (AES-GCM, secret TOUR_KEY)
@@ -33,6 +36,49 @@ async function unlock(env, s) {
 const note = (db, uid, text) => db.prepare('INSERT INTO t_note(uid,text,created) VALUES(?,?,?)').bind(uid, text, Date.now());
 // same message to every registered (not disqualified) player of a tournament
 const noteAll = (db, tid, text) => db.prepare("INSERT INTO t_note(uid,text,created) SELECT uid,?,? FROM t_reg WHERE tid=? AND status!='disqualified'").bind(text, Date.now(), tid);
+const STOPS = ['offline', 'friends', 'online', 'reg', 'checkin', 'match'];
+export async function stops(db) { await setup(db); const r = await db.prepare("SELECT v FROM t_set WHERE k='stop'").first(); return r ? JSON.parse(r.v) : {}; }
+async function makeRound(db, tid) {
+  if ((await stops(db)).match) return 'Match starting is stopped by Emergency Control';
+  const t = await db.prepare('SELECT * FROM t_list WHERE id=?').bind(tid).first();
+  const all = (await db.prepare('SELECT * FROM t_match WHERE tid=? ORDER BY round').bind(tid).all()).results;
+  const last = all.length ? all[all.length - 1].round : 0, prev = all.filter(m => m.round === last);
+  if (prev.some(m => !m.rank)) return 'Some matches are not finished';
+  if (prev.length === 1) return 'The final is already finished';
+  const list = last ? prev.flatMap(m => JSON.parse(m.rank).slice(0, 2))
+    : (await db.prepare("SELECT uid,name FROM t_reg WHERE tid=? AND status='approved'" + (t.checkin ? ' AND checked=1' : '')).bind(tid).all()).results;
+  if (list.length < 2) return 'At least 2 approved (and checked-in) players are needed';
+  for (let i = list.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+  const groups = Array.from({ length: Math.ceil(list.length / 4) }, () => []);
+  list.forEach((p, i) => groups[i % groups.length].push(p));
+  const code = () => 'T' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
+  // the primary key stops the same round from being created twice
+  const lockRound = await db.prepare('INSERT OR IGNORE INTO t_round VALUES(?,?)').bind(tid, last + 1).run();
+  if (!lockRound.meta.changes) return 'This round already exists';
+  await db.batch([...groups.map(g => db.prepare('INSERT INTO t_match(code,tid,round,players) VALUES(?,?,?,?)').bind(code(), tid, last + 1, JSON.stringify(g))),
+    db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid),
+    ...list.map(p => note(db, p.uid, 'Your round ' + (last + 1) + ' match is ready. Open Tournament and tap Play my match.'))]);
+}
+// server-side schedule: runs every minute (cron) and when the tournament list is opened
+export async function tick(env) {
+  const db = env.TDB; if (!db) return;
+  await setup(db);
+  const now = Date.now(), rows = (await db.prepare("SELECT * FROM t_list WHERE auto=1 AND status IN ('upcoming','open','live')").all()).results;
+  for (const t of rows) {
+    if (t.status !== 'live') {
+      if (t.start && now >= t.start) {
+        const r = await db.prepare("UPDATE t_list SET status='live',live_at=? WHERE id=? AND status IN ('upcoming','open')").bind(now, t.id).run();
+        if (r.meta.changes) await noteAll(db, t.id, t.name + ' is live!' + (t.checkin ? ' Check in within ' + t.checkin + ' minutes.' : '')).run();
+      } else if (t.status === 'upcoming' && t.reg_open && now >= t.reg_open && (!t.reg_close || now < t.reg_close))
+        await db.prepare("UPDATE t_list SET status='open' WHERE id=?").bind(t.id).run();
+      else if (t.status === 'open' && t.reg_close && now >= t.reg_close)
+        await db.prepare("UPDATE t_list SET status='upcoming' WHERE id=?").bind(t.id).run();
+    } else if (now >= (t.live_at || t.start) + t.checkin * 60000) {
+      const err = await makeRound(db, t.id);
+      if (err && err.startsWith('At least')) await db.prepare("UPDATE t_list SET status='cancelled' WHERE id=?").bind(t.id).run();
+    }
+  }
+}
 const clip = (v, n) => String(v || '').trim().slice(0, n);
 const int = v => Math.max(0, Math.floor(Number(v) || 0));
 
@@ -59,10 +105,10 @@ export async function handleTour(request, env, url) {
     if (cmd === 'list') return J({ rows: (await db.prepare('SELECT *,(SELECT COUNT(*) FROM t_reg WHERE tid=t_list.id) players FROM t_list ORDER BY id DESC').all()).results });
     if (cmd === 'save' && post) {
       if (!clip(b.name, 60) || !STATUS.includes(b.status)) return J({ error: 'Name and status are required' }, 400);
-      const v = [clip(b.name, 60), b.status, int(b.start), int(b.fee), int(b.max) || 64, clip(b.prize, 500), clip(b.rules, 4000), clip(b.notice, 500), b.need_mobile ? 1 : 0, b.need_district ? 1 : 0, int(b.min_age)];
-      const cols = 'name,status,start,fee,max,prize,rules,notice,need_mobile,need_district,min_age';
+      const v = [clip(b.name, 60), b.status, int(b.start), int(b.fee), int(b.max) || 64, clip(b.prize, 500), clip(b.rules, 4000), clip(b.notice, 500), b.need_mobile ? 1 : 0, b.need_district ? 1 : 0, int(b.min_age), int(b.reg_open), int(b.reg_close), int(b.checkin), b.auto ? 1 : 0, clip(b.points, 60) || '10,7,4,1'];
+      const cols = 'name,status,start,fee,max,prize,rules,notice,need_mobile,need_district,min_age,reg_open,reg_close,checkin,auto,points';
       if (b.id) await db.prepare('UPDATE t_list SET ' + cols.split(',').map(c => c + '=?').join(',') + ' WHERE id=?').bind(...v, int(b.id)).run();
-      else await db.prepare('INSERT INTO t_list(' + cols + ') VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(...v).run();
+      else await db.prepare('INSERT INTO t_list(' + cols + ') VALUES(' + v.map(() => '?').join(',') + ')').bind(...v).run();
       return J({ ok: true });
     }
     if (cmd === 'delete' && post) {
@@ -74,22 +120,21 @@ export async function handleTour(request, env, url) {
         db.prepare('DELETE FROM t_note WHERE instr(text,?)=1').bind(tn + ':'), db.prepare('DELETE FROM t_list WHERE id=?').bind(int(b.id))]);
       return J({ ok: true });
     }
-    if (cmd === 'round' && post) {
-      const tid = int(b.id), all = (await db.prepare('SELECT * FROM t_match WHERE tid=? ORDER BY round').bind(tid).all()).results;
-      const last = all.length ? all[all.length - 1].round : 0, prev = all.filter(m => m.round === last);
-      if (prev.some(m => !m.rank)) return J({ error: 'Some matches are not finished' }, 400);
-      if (prev.length === 1) return J({ error: 'The final is already finished' }, 400);
-      const list = last ? prev.flatMap(m => JSON.parse(m.rank).slice(0, 2))
-        : (await db.prepare("SELECT uid,name FROM t_reg WHERE tid=? AND status='approved'").bind(tid).all()).results;
-      if (list.length < 2) return J({ error: 'At least 2 approved players are needed' }, 400);
-      for (let i = list.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
-      const groups = Array.from({ length: Math.ceil(list.length / 4) }, () => []);
-      list.forEach((p, i) => groups[i % groups.length].push(p));
-      const code = () => 'T' + [...crypto.getRandomValues(new Uint8Array(8))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join('');
-      await db.batch([...groups.map(g => db.prepare('INSERT INTO t_match(code,tid,round,players) VALUES(?,?,?,?)').bind(code(), tid, last + 1, JSON.stringify(g))),
-        db.prepare("UPDATE t_list SET status='live' WHERE id=?").bind(tid),
-        ...list.map(p => note(db, p.uid, 'Your round ' + (last + 1) + ' match is ready. Open Tournament and tap Play my match.'))]);
-      return J({ ok: true });
+    if (cmd === 'round' && post) { const err = await makeRound(db, int(b.id)); return err ? J({ error: err }, 400) : J({ ok: true }); }
+    if (cmd === 'emergency') {
+      if (post) {
+        const v = { msg: clip(b.msg, 300) || 'HB LUDO is temporarily unavailable. Please try again later.' };
+        for (const k of STOPS) v[k] = !!b[k];
+        await db.batch([db.prepare("INSERT OR REPLACE INTO t_set VALUES('stop',?)").bind(JSON.stringify(v)), db.prepare('INSERT INTO t_log VALUES(?,?)').bind('Emergency: ' + (STOPS.filter(k => v[k]).join(', ') || 'all open'), Date.now())]);
+      }
+      return J({ stop: await stops(db), log: (await db.prepare('SELECT * FROM t_log ORDER BY created DESC LIMIT 30').all()).results });
+    }
+    if (cmd === 'live') {
+      const ms = (await db.prepare('SELECT m.code,m.round,m.players,l.name FROM t_match m JOIN t_list l ON l.id=m.tid WHERE m.rank IS NULL LIMIT 40').all()).results;
+      return J({ rows: await Promise.all(ms.map(async m => {
+        const r = await env.TOUR.get(env.TOUR.idFromName(m.code)).fetch('https://room/state/' + m.code);
+        return { ...m, players: JSON.parse(m.players), state: await r.json() };
+      })) });
     }
     if (cmd === 'notify' && post) {
       if (!clip(b.text, 300)) return J({ error: 'Write a message' }, 400);
@@ -110,12 +155,15 @@ export async function handleTour(request, env, url) {
     return J({ error: 'Not found' }, 404);
   }
 
+  if (p === 'api/status') return J(await stops(db));
+  if (p === 'api/list') await tick(env);
   if (p === 'api/list') return J({ rows: (await db.prepare("SELECT *,(SELECT COUNT(*) FROM t_reg WHERE tid=t_list.id) players FROM t_list WHERE status!='draft' ORDER BY start").all()).results });
 
   if (p === 'api/matches') {
     const rows = (await db.prepare('SELECT * FROM t_match WHERE tid=? ORDER BY round').bind(int(url.searchParams.get('id'))).all()).results;
     return J({ rows: rows.map(m => ({ code: m.code, round: m.round, done: !!m.rank, players: JSON.parse(m.rank || m.players).map(x => ({ uid: x.uid, name: x.name })) })) });
   }
+  if (p === 'api/players') return J({ rows: (await db.prepare("SELECT uid,name,status,checked FROM t_reg WHERE tid=? ORDER BY created,rowid").bind(int(url.searchParams.get('id'))).all()).results });
   const u = await getUser(env, token);
   if (!u) return J({ error: 'Please log in first' }, 401);
   const email = (await env.DB.prepare('SELECT email FROM vx_users WHERE uid=?').bind(u.uid).first())?.email || '';
@@ -124,11 +172,21 @@ export async function handleTour(request, env, url) {
     const a = (await db.prepare('SELECT text,created FROM t_note WHERE uid=? ORDER BY id DESC LIMIT 30').bind(u.uid).all()).results;
     // coin updates are only read from the wallet ledger, never changed
     const c = (await env.DB.prepare("SELECT amount,created FROM vx_ledger WHERE uid=? AND type IN ('topup','admin','wd_refund') ORDER BY created DESC LIMIT 10").bind(u.uid).all()).results;
+    const soon = (await db.prepare("SELECT l.name,l.start FROM t_reg r JOIN t_list l ON l.id=r.tid WHERE r.uid=? AND r.status='approved' AND l.status IN ('open','upcoming','live') AND l.start-600000<=? AND l.start>?").bind(u.uid, Date.now(), Date.now() - 3600000).all()).results;
+    a.push(...soon.map(x => ({ text: x.name + ': the tournament is about to start. Be ready!', created: x.start - 600000 })));
     return J({ rows: [...a, ...c.map(x => ({ text: (x.amount > 0 ? x.amount + ' coins added to' : -x.amount + ' coins removed from') + ' your wallet.', created: x.created }))].sort((x, y) => y.created - x.created).slice(0, 30) });
+  }
+  if (p === 'api/checkin' && post) {
+    const st = await stops(db); if (st.checkin) return J({ error: st.msg }, 503);
+    const t = await db.prepare("SELECT * FROM t_list WHERE id=? AND status='live'").bind(int(b.tid)).first();
+    if (!t || Date.now() > (t.live_at || t.start) + t.checkin * 60000) return J({ error: 'Check-in is closed' }, 400);
+    const r = await db.prepare("UPDATE t_reg SET checked=1 WHERE tid=? AND uid=? AND status='approved'").bind(t.id, u.uid).run();
+    return r.meta.changes ? J({ ok: true }) : J({ error: 'You are not approved for this tournament' }, 400);
   }
   if (p === 'api/register' && post) {
     const t = await db.prepare('SELECT * FROM t_list WHERE id=?').bind(int(b.tid)).first();
-    if (!t || t.status !== 'open') return J({ error: 'Registration is not open' }, 400);
+    if ((await stops(db)).reg) return J({ error: (await stops(db)).msg }, 503);
+    if (!t || t.status !== 'open' || (t.reg_close && Date.now() >= t.reg_close)) return J({ error: 'Registration is not open' }, 400);
     const age = int(b.age), mobile = clip(b.mobile, 15), district = clip(b.district, 160), guardian = clip(b.guardian, 60);
     const minAge = t.fee > 0 ? Math.max(18, t.min_age) : t.min_age;
     if (!b.accept) return J({ error: 'Please accept the rules' }, 400);
@@ -137,7 +195,7 @@ export async function handleTour(request, env, url) {
     if (t.need_mobile && !/^\+?\d{7,14}$/.test(mobile)) return J({ error: 'Enter a valid mobile number' }, 400);
     if (t.need_district && !district) return J({ error: 'Select your address' }, 400);
     if (t.need_mobile && !env.TOUR_KEY) return J({ error: 'TOUR_KEY secret is not set' }, 503);
-    const r = await db.prepare('INSERT OR IGNORE INTO t_reg SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE (SELECT COUNT(*) FROM t_reg WHERE tid=?1)<?11')
+    const r = await db.prepare('INSERT OR IGNORE INTO t_reg(tid,uid,name,email,mobile,district,age,guardian,status,created) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10 WHERE (SELECT COUNT(*) FROM t_reg WHERE tid=?1)<?11')
       .bind(t.id, u.uid, u.name, email, t.need_mobile ? await lock(env, mobile) : '', t.need_district ? district : '', age, guardian, t.fee > 0 ? 'pending' : 'approved', Date.now(), t.max).run();
     if (r.meta.changes) await note(db, u.uid, t.name + ': registration successful' + (t.fee > 0 ? '. Waiting for payment approval.' : ' and approved.')).run();
     return r.meta.changes ? J({ ok: true }) : J({ error: 'Already registered, or the tournament is full' }, 400);
