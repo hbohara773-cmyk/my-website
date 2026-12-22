@@ -15,7 +15,7 @@ async function setup(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS t_match(code TEXT PRIMARY KEY,tid INTEGER,round INTEGER,players TEXT,rank TEXT)')
   ]);
   await db.batch(['CREATE TABLE IF NOT EXISTS t_set(k TEXT PRIMARY KEY,v TEXT)', 'CREATE TABLE IF NOT EXISTS t_log(text TEXT,created INTEGER)', 'CREATE TABLE IF NOT EXISTS t_round(tid INTEGER,round INTEGER,PRIMARY KEY(tid,round))'].map(q => db.prepare(q)));
-  for (const c of ['t_list ADD COLUMN reg_open INTEGER DEFAULT 0', 't_list ADD COLUMN reg_close INTEGER DEFAULT 0', 't_list ADD COLUMN checkin INTEGER DEFAULT 0', 't_list ADD COLUMN live_at INTEGER DEFAULT 0', 't_list ADD COLUMN auto INTEGER DEFAULT 0', "t_list ADD COLUMN points TEXT DEFAULT '10,7,4,1'", 't_reg ADD COLUMN checked INTEGER DEFAULT 0'])
+  for (const c of ['t_list ADD COLUMN reg_open INTEGER DEFAULT 0', 't_list ADD COLUMN reg_close INTEGER DEFAULT 0', 't_list ADD COLUMN checkin INTEGER DEFAULT 0', 't_list ADD COLUMN live_at INTEGER DEFAULT 0', 't_list ADD COLUMN auto INTEGER DEFAULT 0', "t_list ADD COLUMN points TEXT DEFAULT '10,7,4,1'", 't_list ADD COLUMN prize_rs INTEGER DEFAULT 0', 't_reg ADD COLUMN checked INTEGER DEFAULT 0'])
     await db.prepare('ALTER TABLE ' + c).run().catch(() => {});
   ready = true;
 }
@@ -126,8 +126,8 @@ export async function handleTour(request, env, url) {
     if (cmd === 'list') return J({ rows: (await db.prepare('SELECT *,(SELECT COUNT(*) FROM t_reg WHERE tid=t_list.id) players FROM t_list ORDER BY id DESC').all()).results });
     if (cmd === 'save' && post) {
       if (!clip(b.name, 60) || !STATUS.includes(b.status)) return J({ error: 'Name and status are required' }, 400);
-      const v = [clip(b.name, 60), b.status, int(b.start), int(b.fee), int(b.max) || 64, clip(b.prize, 500), clip(b.rules, 4000), clip(b.notice, 500), b.need_mobile ? 1 : 0, b.need_district ? 1 : 0, int(b.min_age), int(b.reg_open), int(b.reg_close), int(b.checkin), b.auto ? 1 : 0, clip(b.points, 60) || '10,7,4,1'];
-      const cols = 'name,status,start,fee,max,prize,rules,notice,need_mobile,need_district,min_age,reg_open,reg_close,checkin,auto,points';
+      const v = [clip(b.name, 60), b.status, int(b.start), int(b.fee), int(b.max) || 64, clip(b.prize, 500), clip(b.rules, 4000), clip(b.notice, 500), b.need_mobile ? 1 : 0, b.need_district ? 1 : 0, int(b.min_age), int(b.reg_open), int(b.reg_close), int(b.checkin), b.auto ? 1 : 0, clip(b.points, 60) || '10,7,4,1', int(b.prize_rs)];
+      const cols = 'name,status,start,fee,max,prize,rules,notice,need_mobile,need_district,min_age,reg_open,reg_close,checkin,auto,points,prize_rs';
       if (b.id) await db.prepare('UPDATE t_list SET ' + cols.split(',').map(c => c + '=?').join(',') + ' WHERE id=?').bind(...v, int(b.id)).run();
       else await db.prepare('INSERT INTO t_list(' + cols + ') VALUES(' + v.map(() => '?').join(',') + ')').bind(...v).run();
       return J({ ok: true });
