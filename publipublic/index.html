@@ -10,7 +10,7 @@
 <meta property="og:type" content="website">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=5">
-</head><body><script src="loading.js?v=2"></script><div id="app">
+</head><body><script src="loading.js?v=3"></script><div id="app">
 <div id="home" class="scr on">
 <button id="me" onclick="profile()"><span id="av"></span></button>
 <div class="logo"><span style="color:#ff2d75">L<em class="hb">HB</em></span><span style="color:#39ff88;animation-delay:.2s">U</span><span style="color:#ffe53b;animation-delay:.4s">D</span><span style="color:#1fd6ff;animation-delay:.6s">O</span></div>
@@ -35,6 +35,8 @@
 (function(){
 if(window.__hbLoader)return;window.__hbLoader=1;
 const V='36',f=['home','sound','profile','board','pieces','game','online','back','chat','vortex','tour','tour-board','ui','remind'],done={};
+// सबै file एकैपटक download गर्ने; चल्ने क्रम उही रहन्छ
+f.forEach(n=>{const l=document.createElement('link');l.rel='preload';l.as='script';l.href=n+'.js?v='+V;document.head.appendChild(l)});
 (function load(i,n){
 if(i>=f.length){window.hbDone&&hbDone();return}
 if(done[f[i]]){load(i+1,0);return}
