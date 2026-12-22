@@ -47,6 +47,7 @@ async function makeRound(db, tid) {
   if (prev.length === 1) return 'The final is already finished';
   const list = last ? prev.flatMap(m => JSON.parse(m.rank).slice(0, 2))
     : (await db.prepare("SELECT uid,name FROM t_reg WHERE tid=? AND status='approved'" + (t.checkin ? ' AND checked=1' : '')).bind(tid).all()).results;
+  if (list.length < 2 && last) return 'The final is already finished';
   if (list.length < 2) return 'At least 2 approved (and checked-in) players are needed';
   for (let i = list.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
   const groups = Array.from({ length: Math.ceil(list.length / 4) }, () => []);
@@ -77,6 +78,12 @@ async function lobby(db, t) {
       ...g.map(p => note(db, p.uid, bye ? t.name + ': no opponent this wave, you move to the next round.' : 'Your match is ready. Open Tournament and play now.'))]);
   }
 }
+// कोही नआए पनि म्याच अड्किन नदिन: बाँकी म्याचको room खोलेर timer चालु गर्ने
+async function openMatches(env, tid) {
+  if (!env.TOUR || (await stops(env.TDB)).match) return;
+  const rows = (await env.TDB.prepare('SELECT code FROM t_match WHERE tid=? AND rank IS NULL').bind(tid).all()).results;
+  await Promise.all(rows.map(m => env.TOUR.get(env.TOUR.idFromName(m.code)).fetch('https://room/open/' + m.code).catch(e => console.error('open match', e))));
+}
 // server-side schedule: runs every minute (cron) and when the tournament list is opened
 export async function tick(env) {
   const db = env.TDB; if (!db) return;
@@ -93,6 +100,7 @@ export async function tick(env) {
         await db.prepare("UPDATE t_list SET status='upcoming' WHERE id=?").bind(t.id).run();
     } else {
       await lobby(db, t);
+      await openMatches(env, t.id);
       if (now < (t.live_at || t.start) + span(t)) continue;
       const err = await makeRound(db, t.id);
       const status = err && err.startsWith('At least') ? 'cancelled' : err && err.startsWith('The final') ? 'completed' : '';
