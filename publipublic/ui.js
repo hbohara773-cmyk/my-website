@@ -24,13 +24,16 @@ body{background:#0b0626}
 #home #hm>button:nth-child(n+4){height:150px}
 #home #hm i{font-size:44px}#home #hm b{font-size:16px;white-space:nowrap}
 #home #hm small{font-size:11px;opacity:1;background:#0004;border-radius:20px;padding:2px 10px;margin-top:3px;white-space:nowrap}
+#home .hmtop img{display:block;width:100%}
+#home .hmtop .hml{position:absolute;left:0;top:0;animation:hmHop 1.6s ease-in-out infinite;will-change:transform}
+@keyframes hmHop{0%,60%,100%{transform:none}30%{transform:translateY(-4px) scale(1.12)}}
 </style>`);
 if(home){const grid=document.createElement('div');grid.id='hm';
 const items=[...home.querySelectorAll('.mode'),home.querySelector('.vxb'),home.querySelector('.tour')];
 const look=[['🎲','Pass & Play','Offline','#ff5aa8','#c3126b','#7a0843'],['🤝','Private Room','With Friends','#a56bff','#5a1fd0','#33107d'],['⚡','Quick Match','Online','#2ee66b','#0a9a3c','#05602a'],['🌀','Vortex Zone','Coin Arena','#1f9bff','#0a3fd0','#062a8a'],['🏆','Championship','Tournament','#ffac1f','#ec5b00','#9a3600']];
 items.forEach((b,i)=>{if(!b)return;const[ic,n,s,a,c,d]=look[i];b.innerHTML=`<i>${ic}</i><b>${n}</b><small>${s}</small>`;b.style.cssText=`--a:${a};--b:${c};--d:${d}`;grid.appendChild(b)});
 (home.querySelector(':scope>p')||home.lastElementChild).after(grid);
-home.insertAdjacentHTML('afterbegin','<img class="hmimg hmtop" src="home-top.webp" alt="HB Ludo">');
+home.insertAdjacentHTML('afterbegin','<div class="hmimg hmtop"><img src="home-top.webp" alt="HB Ludo"><img class="hml" src="home-top.webp" alt="" style="clip-path:polygon(28.6% 25.9%,49.5% 25.9%,49.5% 48.5%,28.6% 48.5%);transform-origin:39.0% 37.3%;animation-delay:0.00s"><img class="hml" src="home-top.webp" alt="" style="clip-path:polygon(21.1% 48.5%,28.2% 48.5%,28.5% 67.0%,34.8% 68.1%,34.5% 79.3%,21.3% 79.3%);transform-origin:27.9% 64.0%;animation-delay:0.15s"><img class="hml" src="home-top.webp" alt="" style="clip-path:polygon(35.4% 49.9%,49.2% 49.9%,49.2% 68.7%,46.4% 79.6%,38.1% 79.6%,35.4% 69.8%);transform-origin:42.3% 64.9%;animation-delay:0.30s"><img class="hml" src="home-top.webp" alt="" style="clip-path:polygon(49.9% 46.3%,58.3% 46.3%,62.6% 54.5%,62.7% 70.8%,58.9% 79.3%,49.9% 79.3%);transform-origin:56.2% 62.7%;animation-delay:0.45s"><img class="hml" src="home-top.webp" alt="" style="clip-path:ellipse(6.9% 17.4% at 70.0% 62.7%);transform-origin:70.0% 62.7%;animation-delay:0.60s"></div>');
 home.insertAdjacentHTML('beforeend','<img class="hmimg hmbot" src="home-bottom.webp" alt="">');
 home.insertAdjacentHTML('beforeend','<a id="wa" href="https://wa.me/9779868506386" target="_blank" rel="noopener" aria-label="Message us on WhatsApp"><svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M12 3a9 9 0 0 0-7.800 13.500L3 21l4.600-1.200A9 9 0 1 0 12 3z"/></svg>WhatsApp</a>')}
 // Emergency Control message on the home menu
