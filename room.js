@@ -1,9 +1,22 @@
+import{botPlayers,bestMove,botReaction,botReply}from'./bot.js';
 const ST=[0,13,26,39],SAFE=[0,8,13,21,26,34,39,47];
 const ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_LIFE=300000; // 5 minutes to start the game
 const abs=(s,p)=>(ST[s]+p)%52;
 const cur=g=>g.seats[g.turn];
-const pub=ps=>ps.map(({pid,...r})=>r);
+const pub=ps=>ps.map(({pid,bot,talk,...r})=>r); // bot flag stays on the server
+const humans=ps=>ps.filter(p=>!p.out&&!p.bot);
+const hostOf=ps=>(humans(ps)[0]||ps[0]||{}).id;
+// Quick Match: fill the empty places (up to 4) with computer players. Never without a real player.
+function makeOnlineGame(players,real){
+  if(!real.length)return null;
+  for(let i=players.length-1;i>=0;i--)if(players[i].bot)players.splice(i,1);
+  const bots=botPlayers(Math.max(0,4-real.length),players.map(p=>p.name));
+  players.push(...bots);
+  const order=[...real,...bots];
+  for(let i=order.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[order[i],order[j]]=[order[j],order[i]]}
+  return makeGame(order);
+}
 const mv=(g,s)=>[0,1,2,3].filter(k=>{const p=g.t[s][k];return p<0?g.roll==6:p+g.roll<=56});
 function nextTurn(g){if(g.winner!=null||!g.seats.length)return;do g.turn=(g.turn+1)%g.seats.length;while(g.fin.includes(cur(g)));g.rolled=false;g.sixes=0}
 function armTurn(g,now=Date.now()){
@@ -111,7 +124,8 @@ export class Room {
       await this.state.storage.put('created',Date.now());
       const auto=new URLSearchParams(url.search);
       if(auto.get('auto')=='1'){
-        await this.state.storage.put('autoMatch',{players:Math.max(2,Math.min(4,Number(auto.get('players'))||4)),firstJoined:0});
+        await this.state.storage.put('online',true);
+        await this.state.storage.put('autoMatch',{players:Math.max(1,Math.min(4,Number(auto.get('players'))||4)),firstJoined:0});
         await this.state.storage.setAlarm(Date.now()+7200000);
       }else{
         // Friends room: must start within 5 minutes
@@ -148,28 +162,27 @@ export class Room {
       g.miss=g.miss||[0,0,0,0];g.miss[p.seat]=0;
       if(cur(g)===p.seat)armTurn(g);
       await this.state.storage.put('g',g);
-      if(g.deadline)await this.state.storage.setAlarm(g.deadline);
+      await this.schedule(g,players);
     }
     const auto=await this.state.storage.get('autoMatch');
     let newlyStarted=false;
     const expected=auto&&(typeof auto=='number'?auto:auto.players);
     if(auto&&!g&&players.filter(x=>!x.out&&!x.off).length>=expected){
-      g=makeGame(players.filter(x=>!x.out&&!x.off));
+      g=makeOnlineGame(players,players.filter(x=>!x.out&&!x.off&&!x.bot));
       newlyStarted=Boolean(g);
-      if(g){await this.state.storage.delete('autoMatch');await this.state.storage.put('players',players);await this.state.storage.put('g',g);await this.state.storage.setAlarm(g.deadline)}
+      if(g){await this.state.storage.delete('autoMatch');await this.state.storage.put('players',players);await this.state.storage.put('g',g);await this.schedule(g,players)}
     }else if(auto&&!g){
       auto.firstJoined=auto.firstJoined||Date.now();
       await this.state.storage.put('autoMatch',auto);
       await this.state.storage.setAlarm(auto.firstJoined+5000);
     }
-    const hostPlayer=players.find(x=>!x.out)||players[0];
-    const host=hostPlayer&&hostPlayer.id;
+    const host=hostOf(players);
     const pair=new WebSocketPair(),[client,server]=Object.values(pair);
     this.state.acceptWebSocket(server);
     server.serializeAttachment({id:p.id,mutes:[]});
     server.send(JSON.stringify({a:'welcome',id:p.id,players:pub(players),host,g,expiresAt:g?0:exp0,serverNow:Date.now()}));
     if(g)server.send(JSON.stringify({a:'state',g,ev:[],serverNow:Date.now()}));
-    else if(auto)server.send(JSON.stringify({a:'waiting',reason:`Players online: ${players.filter(x=>!x.out&&!x.off).length}/${expected}. Waiting for the match to fill.`}));
+    else if(auto)server.send(JSON.stringify({a:'waiting',reason:'Starting the match…'}));
     this.broadcast({a:'lobby',players:pub(players),host},server);
     if(newlyStarted)this.broadcast({a:'state',g,ev:[],serverNow:Date.now()},server);
     return new Response(null,{status:101,webSocket:client});
@@ -200,7 +213,7 @@ export class Room {
   }
   async broadcastQueue(queue){
     const now=Date.now(),remaining=queue.length?Math.max(0,30000-(now-queue[0].joined)):0;
-    const body=JSON.stringify({a:'queue',players:queue.length,remaining,serverNow:now,reason:queue.length==1?'Only 1 player online. Waiting for at least 1 more player.':undefined});
+    const body=JSON.stringify({a:'queue',players:queue.length,remaining,serverNow:now});
     const queued=new Set(queue.map(q=>q.id));
     for(const ws of this.state.getWebSockets()){
       const att=ws.deserializeAttachment()||{};
@@ -218,7 +231,7 @@ export class Room {
   }
   async assignMatch(group){
     group=group.filter(q=>this.state.getWebSockets().some(s=>(s.deserializeAttachment()||{}).id===q.id));
-    if(group.length<2)return false;
+    if(group.length<1)return false;
     let code,ready=false;
     for(let i=0;i<5;i++){
       const s='HB'+Array.from({length:4},()=>ALPHABET[Math.random()*ALPHABET.length|0]).join('');
@@ -282,6 +295,11 @@ export class Room {
       if(!p||p.out||p.seat<0||p.seat>3)return;
       ws.serializeAttachment({...att,lastChat:now});
       this.broadcast({a:'chat',c:['red','green','yellow','blue'][p.seat],k,i},ws);
+      const game=await this.state.storage.get('g');
+      if(game){
+        const all=(await this.state.storage.get('players'))||[];
+        this.say(botReply(k,i,all.filter(x=>x.bot&&!x.out&&game.seats.includes(x.seat))));
+      }
       return;
     }
     if(d.a=='speaking'){
@@ -291,20 +309,20 @@ export class Room {
     }
     let players=(await this.state.storage.get('players'))||[];
     let g=(await this.state.storage.get('g'))||null;
-    const hostPlayer=players.find(x=>!x.out)||players[0];
-    const host=hostPlayer&&hostPlayer.id;
+    const host=hostOf(players);
     if(d.a=='leave'){
       const p=players.find(x=>x.id===id);
       if(p){
         p.out=true;p.off=true;
         await this.state.storage.put('players',players);
-        const active=players.filter(x=>!x.out);
-        const nextHost=active[0];
-        if(nextHost)this.broadcast({a:'lobby',players:pub(players),host:nextHost.id});
+        if(players.some(x=>!x.out))this.broadcast({a:'lobby',players:pub(players),host:hostOf(players)});
         if(g&&g.winner==null){
+          const wasTurn=cur(g)===p.seat;
           removeSeat(g,p.seat);
           g.seq=(g.seq||0)+1;
+          if(wasTurn)armTurn(g);
           await this.state.storage.put('g',g);
+          await this.schedule(g,players);
           this.broadcast({a:'state',g,ev:[{e:'out',s:p.seat,why:'leave'}],serverNow:Date.now()});
         }
       }
@@ -315,15 +333,17 @@ export class Room {
       if(id!==host||g)return;
       const expS=(await this.state.storage.get('expiresAt'))||0;
       if(expS&&Date.now()>=expS){this.broadcast({a:'expired'});return}
-      const active=players.filter(p=>!p.out);
-      const nextGame=makeGame(active);
+      let active=players.filter(p=>!p.out);
+      const online=await this.state.storage.get('online');
+      const nextGame=online?makeOnlineGame(players,humans(players)):makeGame(active);
       if(!nextGame)return;
+      active=players.filter(p=>!p.out);
       active.forEach(p=>{p.off=false});
       players.forEach(p=>{if(p.out)p.seat=-1});
       await this.state.storage.put('players',players);
       g=nextGame;
       await this.state.storage.put('g',g);
-      await this.state.storage.setAlarm(g.deadline);
+      await this.schedule(g,players);
       // send the new seats first, so every player knows their own turn
       this.broadcast({a:'lobby',players:pub(players),host});
       this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
@@ -343,9 +363,9 @@ export class Room {
       g.seq=(g.seq||0)+1;
       armTurn(g);
       await this.state.storage.put('g',g);
-      if(g.winner!=null)await this.state.storage.deleteAlarm();
-      else await this.state.storage.setAlarm(g.deadline);
+      await this.schedule(g,players,ev);
       this.broadcast({a:'state',g,ev,serverNow:Date.now()});
+      this.say(botReaction(g,ev,players.filter(x=>x.bot&&!x.out)));
     }
   }
   async webSocketClose(ws){
@@ -367,9 +387,7 @@ export class Room {
     const g=(await this.state.storage.get('g'))||null;
     await this.state.storage.put('players',players);
     if(g&&p.seat>=0)this.broadcast({a:'speaking',seat:p.seat,on:false});
-    const active=players.filter(x=>!x.out);
-    const host=active[0]&&active[0].id;
-    this.broadcast({a:'lobby',players:pub(players),host});
+    this.broadcast({a:'lobby',players:pub(players),host:hostOf(players)});
     if(g)this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
   }
   async webSocketError(ws){try{ws.close(1011,'error')}catch{}}
@@ -378,14 +396,10 @@ export class Room {
       let queue=(await this.state.storage.get('queue')||[]).filter(q=>this.state.getWebSockets().some(s=>(s.deserializeAttachment()||{}).id===q.id));
       await this.assignFullMatches(queue);
       queue=(await this.state.storage.get('queue'))||[];
-      if(queue.length>=2){
-        const group=queue.splice(0,Math.min(3,queue.length));
-        if(!await this.assignMatch(group))queue.unshift(...group);
-      }
-      if(queue.length===1){
-        queue[0].joined=Date.now();
-        const ws=this.state.getWebSockets().find(s=>(s.deserializeAttachment()||{}).id===queue[0].id);
-        if(ws)try{ws.send(JSON.stringify({a:'queue',players:1,serverNow:Date.now(),reason:'Only 1 player online. Waiting for at least 1 more player.'}))}catch{}
+      // start only when the first player has really waited 30 seconds
+      if(queue.length&&Date.now()>=queue[0].joined+29500){
+        const group=queue.splice(0,queue.length);
+        if(!await this.assignMatch(group)){queue.unshift(...group);queue[0].joined=Date.now()}
       }
       await this.state.storage.put('queue',queue);
       await this.broadcastQueue(queue);
@@ -410,26 +424,43 @@ export class Room {
       const players=(await this.state.storage.get('players'))||[];
       const sockets=this.state.getWebSockets();
       const active=players.filter(p=>!p.out&&!p.off&&sockets.some(s=>(s.deserializeAttachment()||{}).id===p.id));
-      if(active.length>=2){
-        g=makeGame(active);
+      const real=active.filter(p=>!p.bot);
+      if(real.length){
+        g=makeOnlineGame(players,real);
         await this.state.storage.delete('autoMatch');
         await this.state.storage.put('players',players);
         await this.state.storage.put('g',g);
-        await this.state.storage.setAlarm(g.deadline);
-        const first=players.find(x=>!x.out);
-        this.broadcast({a:'lobby',players:pub(players),host:first&&first.id});
+        await this.schedule(g,players);
+        this.broadcast({a:'lobby',players:pub(players),host:hostOf(players)});
         this.broadcast({a:'state',g,ev:[],serverNow:Date.now()});
       }else{
-        const status=JSON.stringify({a:'waiting',reason:`Only ${active.length} player online. Waiting for at least 1 more player.`});
-        for(const ws of sockets)try{ws.send(status)}catch{}
-        await this.state.storage.setAlarm(Date.now()+5000);
+        // no real player connected: no bot game
+        if(Date.now()-(auto.firstJoined||0)>60000)await this.state.storage.delete('autoMatch');
+        else await this.state.storage.setAlarm(Date.now()+5000);
       }
       return;
     }
     if(!g||g.winner!=null||!g.deadline)return;
     const now=Date.now();
-    if(g.deadline>now){await this.state.storage.setAlarm(g.deadline);return}
     const seat=cur(g),players=(await this.state.storage.get('players'))||[];
+    if(players.some(x=>x.bot)){
+      if(!humans(players).length)return; // every real player is gone: bots stop
+      if(players.some(x=>x.bot&&!x.out&&x.seat===seat)){
+        const at=(await this.state.storage.get('botAt'))||0;
+        if(at>now){await this.state.storage.setAlarm(at);return}
+        let ev=[];
+        if(!g.rolled)ev=doRoll(g);
+        else{const k=bestMove(g,doMove);if(k===null)nextTurn(g);else ev=doMove(g,k)}
+        g.seq=(g.seq||0)+1;
+        armTurn(g,now);
+        await this.state.storage.put('g',g);
+        await this.schedule(g,players,ev);
+        this.broadcast({a:'state',g,ev,serverNow:Date.now()});
+        this.say(botReaction(g,ev,players.filter(x=>x.bot&&!x.out)));
+        return;
+      }
+    }
+    if(g.deadline>now){await this.state.storage.setAlarm(g.deadline);return}
     g.miss=g.miss||[0,0,0,0];
     g.miss[seat]=(g.miss[seat]||0)+1;
     const p=players.find(x=>x.seat===seat&&!x.out);
@@ -455,11 +486,32 @@ export class Room {
     armTurn(g,now);
     await this.state.storage.put('players',players);
     await this.state.storage.put('g',g);
-    const active=players.filter(x=>!x.out),host=active[0]&&active[0].id;
-    this.broadcast({a:'lobby',players:pub(players),host});
-    if(g.winner!=null)await this.state.storage.deleteAlarm();
-    else await this.state.storage.setAlarm(g.deadline);
+    this.broadcast({a:'lobby',players:pub(players),host:hostOf(players)});
+    await this.schedule(g,players,ev);
     this.broadcast({a:'state',g,ev,serverNow:Date.now()});
+  }
+  // one alarm per room: a short "thinking" delay for a bot, the 10s timer for a real player
+  async schedule(g,players,ev=[]){
+    const st=this.state.storage;
+    const bots=players.some(x=>x.bot);
+    if(g.winner!=null||!g.deadline||(bots&&!humans(players).length)){await st.deleteAlarm();return}
+    if(!players.some(x=>x.bot&&!x.out&&x.seat===cur(g))){await st.setAlarm(g.deadline);return}
+    // wait for the previous animation to finish on the players' screens
+    let wait=g.rolled?700+Math.random()*1300:900+Math.random()*1600;
+    for(const x of ev){
+      if(x.e==='roll')wait+=650;
+      if(x.e==='move')wait+=x.r*160+(x.cap.length?1300:150);
+    }
+    const at=Date.now()+Math.min(wait,8000);
+    await st.put('botAt',at);
+    await st.setAlarm(at);
+  }
+  say(r){
+    if(!r)return;
+    const now=Date.now();this.botSaid=this.botSaid||{};
+    if(now-(this.botSaid[r.bot.id]||0)<15000)return;
+    this.botSaid[r.bot.id]=now;
+    setTimeout(()=>this.broadcast({a:'chat',c:['red','green','yellow','blue'][r.bot.seat],k:r.k,i:r.i}),1200+Math.random()*2200);
   }
   broadcast(msg,except){
     const s=JSON.stringify(msg);
