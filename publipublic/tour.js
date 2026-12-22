@@ -12,9 +12,24 @@ S.innerHTML=`<div class="row"><button class="ib" onclick="show('home')">←</but
 async function open(){draw();try{rows=(await call('list')).rows;draw()}catch(e){toast(e.message)}}
 async function detail(id){const t=rows.find(x=>x.id==id);me=null;if(fbUser)try{me=await call('me')}catch(e){toast(e.message)}
 const mine=me&&me.regs.find(r=>r.tid==id);
+if(mine)return hub(id,'Info');
 let ms=[];try{ms=(await call('matches?id='+id)).rows}catch(e){}
 const my=me&&ms.find(m=>!m.done&&m.players.some(p=>p.uid===me.uid));
 openM(`<h2>${E(t.name)}</h2>${info(t)}${my&&t.status=='live'?`<button class="btn" onclick="tourPlay('${my.code}')">Play my match</button>`:''}${ms.map(m=>`<small>Round ${m.round}${m.done?' result':''}: ${m.players.map((p,i)=>(m.done?i+1+'. ':'')+E(p.name)).join(', ')}</small>`).join('')}<p style="white-space:pre-wrap;max-height:30vh;overflow:auto">${E(t.notice)}\n\nPrize: ${E(t.prize||'To be announced')}\n\nRules:\n${E(t.rules||'To be announced')}</p>${mine?`<b>Your registration: ${E(mine.status)}</b>`:t.status=='open'?`<button class="btn" data-join="${id}">Register</button>`:''}<button class="btn" onclick="closeM()">Close</button>`)}
+async function hub(id,at){const t=rows.find(x=>x.id==id);let pl=[],ms=[];try{pl=(await call('players?id='+id)).rows;ms=(await call('matches?id='+id)).rows}catch(e){toast(e.message)}
+const my=ms.find(m=>!m.done&&m.players.some(p=>p.uid===me.uid)),you=u=>u===me.uid,line=(n,p,x)=>`<div class="pr${you(p.uid)?' you':''}"><b>${n}</b><span>${you(p.uid)?'YOU':E(p.name)}<br><small>ID ${E(p.uid)}</small></span><small>${x||''}</small></div>`;
+const pts={},ptv=String(t.points||'10,7,4,1').split(',').map(Number);pl.forEach((p,i)=>pts[p.uid]={p,n:0,w:0,m:0,seed:i+1});
+ms.filter(m=>m.done).forEach(m=>m.players.forEach((p,k)=>{const x=pts[p.uid];if(x){x.n+=ptv[k]||0;x.m++;if(!k)x.w++}}));
+const table=Object.values(pts).sort((a,b)=>b.n-a.n||b.w-a.w||a.seed-b.seed).map((x,i)=>line('#'+(i+1),x.p,x.n+' pts<br>'+x.w+'W / '+x.m+' played')).join('');
+const open=t.status==='live'&&t.checkin&&Date.now()<(t.live_at||t.start)+t.checkin*60000;
+const body={Standings:table,Info:`<p>ID T-${t.id} · ${label(t.status)}</p>${info(t)}<p>${E(t.notice)}</p><p>Prize: ${E(t.prize||'To be announced')}</p>`,
+Rules:`<p style="white-space:pre-wrap">${E(t.rules||'To be announced')}</p>`,
+Players:pl.map((p,i)=>line('#'+(i+1),p,E(p.status))).join(''),
+Matches:ms.map((m,i)=>`<h4>Round ${m.round}, match ${i+1}${m.done?' (result)':''}</h4>`+m.players.map((p,k)=>line(m.done?k+1:'•',p)).join('')).join('')||'<p>Matches appear here when the tournament starts.</p>'};
+S.innerHTML=`<div class="row"><button class="ib" id="hb">←</button><h2>${E(t.name)}</h2></div><div class="tt">${Object.keys(body).map(n=>`<button class="${n==at?'on':''}" data-hub="${n}">${n}</button>`).join('')}</div><div class="tl">${open?`<button class="btn" id="hc">Check in now</button><b data-cd="${(t.live_at||t.start)+t.checkin*60000}"></b>`:''}${my&&t.status=='live'?`<button class="btn" id="hp">Play my match</button>`:''}<div>${body[at]}</div></div>`;
+document.getElementById('hb').onclick=draw;const hc=document.getElementById('hc');if(hc)hc.onclick=async()=>{try{await call('checkin',{tid:+id});toast('Checked in')}catch(e){toast(e.message)}};const hp=document.getElementById('hp');if(hp)hp.onclick=()=>tourPlay(my.code);
+S.querySelectorAll('[data-hub]').forEach(b=>b.onclick=()=>{beep();hub(id,b.dataset.hub)})}
+document.head.insertAdjacentHTML('beforeend','<style>.pr{display:flex;gap:10px;align-items:center;text-align:left;padding:9px 12px;margin:6px 0;border-radius:12px;background:#ffffff10}.pr span{flex:1}.pr.you{background:#ffd45a33;border:2px solid #ffd45a;font-weight:700}</style>');
 function join(id){if(!fbUser){openM('<p>Log in first to register.</p><button class="btn" onclick="google()">G&nbsp; Continue with Google</button><button class="btn" onclick="closeM()">Cancel</button>');return}
 const t=rows.find(x=>x.id==id);if(!me){toast('Please try again');return}
 openM(`<h2>Register</h2><p style="word-break:break-all">${E(me.name)}<br>UID ${E(me.uid)}<br>${E(me.email)}</p>${t.need_mobile?'<input id="tm" inputmode="tel" placeholder="Mobile number">':''}${t.need_district?['Province','District','Palika'].map((n,i)=>`<input id="a${i}" placeholder="Search ${n}" autocomplete="off"><div class="dd" id="l${i}" hidden></div>`).join('')+'<input id="tw" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="Ward number">':''}<input id="ta" type="number" placeholder="Age"><input id="tg" placeholder="Guardian name (under 18: confirms permission)"><label><input id="tr" type="checkbox" style="width:auto"> I accept the rules</label><button class="btn" data-send="${id}">Submit</button><button class="btn" onclick="closeM()">Cancel</button>`);if(t.need_district)address()}
