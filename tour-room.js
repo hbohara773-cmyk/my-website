@@ -37,8 +37,11 @@ function dropSeat(g, seat) {
   if (rest.length === 1) { g.winner = rest[0]; return; }
   if (cur(g) === seat) nextTurn(g);
 }
+// Fair start: with no token out, after 5 turns without a 6 the next roll is a 6
+function openRule(g,s,v){const home=g.t[s].some(p=>p<0)&&g.t[s].every(p=>p<0||p>=56);g.dry=g.dry||{};if(home&&v!=6&&(g.dry[s]||0)>=5)v=6;g.dry[s]=home&&v!=6?(g.dry[s]||0)+1:0;return v}
 function doRoll(g, v) {
   const s = cur(g);
+  v = openRule(g, s, v);
   g.roll = v; g.rolled = true; if (v == 6) g.sixes++;
   const ms = mv(g, s);
   if (g.sixes == 3 || !ms.length) { nextTurn(g); return [{ e: 'roll', s, v }]; }
@@ -88,6 +91,7 @@ export class TourRoom {
   broadcast(o) { for (const ws of this.state.getWebSockets()) if ((ws.deserializeAttachment() || {}).stage === 'ok') this.send(ws, o); }
   async fetch(request) {
     const code = new URL(request.url).pathname.split('/').pop(), st = this.state.storage;
+    if (new URL(request.url).pathname.startsWith('/state/')) { const G = await st.get('G'); return Response.json(G && G.game ? pubG(G.game) : null); }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Not found', { status: 404 });
     await this.run(async () => {
       if (await st.get('G')) return;
