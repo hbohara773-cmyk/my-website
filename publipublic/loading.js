@@ -75,7 +75,7 @@
     '<div class="ld">Loading<i>.</i><i>.</i><i>.</i></div></div></div>';
   document.documentElement.appendChild(el);
 
-  var start = Date.now(), MIN = 300, hidden = false;
+  var start = Date.now(), MIN = 0, hidden = false;
   function hide() {
     if (hidden) return;
     hidden = true;
