@@ -86,23 +86,38 @@ for(let i=0;i<(f.length&~1);i++){const st=STEP[idx];let d=f[i]*32767-pred,c=0;if
 function play(ab){const a=audio();if(!a||ab.byteLength<6)return;const u=new Uint8Array(ab),n=u[0],rate=u[1]?8000:16000,speaker=players.find(p=>p.seat===n);if(speaker&&muted[speaker.id])return;let i=Math.min(88,u[2]),pred=new DataView(ab).getInt16(3,true);
 const f=new Float32Array((u.length-5)*2);for(let j=0;j<f.length;j++){const c=(u[5+(j>>1)]>>(j&1?4:0))&15,q=c&7,dq=(q+.5)*STEP[i]/4;pred=clamp(pred+(c&8?-dq:dq),-32768,32767)|0;i=clamp(i+IDX[q],0,88);f[j]=pred/32768}
 let energy=0;for(let j=0;j<f.length;j++)energy+=f[j]*f[j];if(Math.sqrt(energy/f.length)>.012)speakingUntil[n]=Date.now()+400;
-const b=a.createBuffer(1,f.length,rate);b.copyToChannel(f,0);const s=a.createBufferSource();s.buffer=b;s.connect(output(a));
-let t=nextAt[n]||0;if(t<a.currentTime||t>a.currentTime+1)t=a.currentTime+.22;s.start(t);nextAt[n]=t+b.duration;hearing=Date.now()+b.duration*1000+250}
-var outNode,pend=[],prev=null,chain=[];
-function output(a){if(!outNode){outNode=a.createDynamicsCompressor();outNode.threshold.value=-26;outNode.ratio.value=4;const g=a.createGain();g.gain.value=3;outNode.connect(g);g.connect(a.destination)}return outNode}
+let t=nextAt[n]||0;if(t>a.currentTime+1.2)return; // too far behind: skip, never overlap voices
+const fresh=t<a.currentTime;if(fresh)t=a.currentTime+.22;
+const o=smooth(n,f,rate,a.sampleRate,fresh);if(!o.length)return;
+const b=a.createBuffer(1,o.length,a.sampleRate);b.copyToChannel(o,0);const s=a.createBufferSource();s.buffer=b;s.connect(output(a));s.start(t);nextAt[n]=t+b.duration;hearing=Date.now()+b.duration*1000+250}
+var outNode,pend=[],prev=null,chain=[],tone={},workletReady=null;
+// one smooth stream per speaker (cubic resampling carried across packets, so joins do not click)
+function smooth(n,f,rate,out,fresh){let q=tone[n];if(!q||q.rate!==rate||fresh)q=tone[n]={rate,h:[0,0,0],p:1};
+const s=new Float32Array(f.length+3);s.set(q.h);s.set(f,3);const step=rate/out,o=[];let p=q.p;
+for(;p<s.length-2;p+=step){const i=Math.floor(p),u=p-i,A=s[i-1],B=s[i],C=s[i+1],D=s[i+2];o.push(B+.5*u*(C-A+u*(2*A-5*B+4*C-D+u*(3*(B-C)+D-A))))}
+q.p=p-f.length;q.h=[s[s.length-3],s[s.length-2],s[s.length-1]];return Float32Array.from(o)}
+function output(a){if(!outNode){outNode=a.createDynamicsCompressor();outNode.threshold.value=-26;outNode.ratio.value=4;const g=a.createGain();g.gain.value=1.5;const lim=a.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.1;outNode.connect(g);g.connect(lim);lim.connect(a.destination)}return outNode}
 async function togMic(){if(mic)return micOff();const a=audio();if(!a)return toast('Audio is not supported in this browser');
 try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}})}catch(e){return toast('Please allow the microphone')}
 src=a.createMediaStreamSource(mic);const hp=a.createBiquadFilter(),lp=a.createBiquadFilter(),cm=a.createDynamicsCompressor();hp.type='highpass';hp.frequency.value=100;lp.type='lowpass';lp.frequency.value=7000;cm.threshold.value=-28;cm.ratio.value=3;
-proc=a.createScriptProcessor(2048,1,1);chain=[hp,lp,cm];src.connect(hp);hp.connect(lp);lp.connect(cm);cm.connect(proc);proc.connect(a.destination);
-proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(!ws||ws.readyState!=1)return;const f=e.inputBuffer.getChannelData(0);let sum=0;for(const v of f)sum+=v*v;
-if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.022:.007)){hang=14;speakingUntil[mySeat]=Date.now()+400;if(!talking){talking=true;send({a:'speaking',on:true})}}
+chain=[hp,lp,cm];src.connect(hp);hp.connect(lp);lp.connect(cm);
+const stream=mic,handle=f=>{if(mic!==stream||!ws||ws.readyState!=1)return;let sum=0;for(const v of f)sum+=v*v;
+if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.016:.007)){hang=14;speakingUntil[mySeat]=Date.now()+400;if(!talking){talking=true;send({a:'speaking',on:true})}}
 if(hang<=0){if(talking){talking=false;send({a:'speaking',on:false})}prev=f.slice();pend=[];return}hang--;
 if(prev){pend.push(...prev);prev=null}pend.push(...f);
-if(ws.bufferedAmount>3000){pend=[];prev=f.slice();return}
-const low=ws.bufferedAmount>700?1:0,r=a.sampleRate/(low?8000:16000),o=new Float32Array(Math.floor(pend.length/r)&~1);
+if(ws.bufferedAmount>16000){pend=[];prev=f.slice();return}
+const low=ws.bufferedAmount>6000?1:0,r=a.sampleRate/(low?8000:16000),o=new Float32Array(Math.floor(pend.length/r)&~1);
 for(let i=0;i<o.length;i++){let t=0,n=0;for(let j=Math.floor(i*r);j<Math.floor((i+1)*r);j++){t+=pend[j];n++}o[i]=t/(n||1)}
 pend.splice(0,Math.floor(o.length*r));ws.send(encode(o,low))};
-micIcon(true)}
+micIcon(true);
+let node=null;
+if(a.audioWorklet&&window.AudioWorkletNode)try{
+if(!workletReady){const u=URL.createObjectURL(new Blob(["registerProcessor('hb-mic',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0]&&i[0][0];if(c)for(let j=0;j<c.length;j++){this.b[this.n++]=c[j];if(this.n===2048){this.port.postMessage(this.b.slice());this.n=0}}return true}})"],{type:'application/javascript'}));workletReady=a.audioWorklet.addModule(u)}
+await workletReady;if(mic!==stream)return;
+node=new AudioWorkletNode(a,'hb-mic');node.port.onmessage=e=>handle(e.data)}catch(e){workletReady=null;node=null}
+if(mic!==stream)return;
+if(!node){node=a.createScriptProcessor(2048,1,1);node.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);handle(e.inputBuffer.getChannelData(0))}}
+proc=node;cm.connect(proc);proc.connect(a.destination)}
 function micOff(){if(talking)send({a:'speaking',on:false});talking=false;delete speakingUntil[mySeat];[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];micIcon(false)}
 function friends(){openM('');$('#mb').classList.add('voice-panel');renderFriends()}
 function renderFriends(){
