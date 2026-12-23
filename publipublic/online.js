@@ -4,10 +4,10 @@ function send(o){if(o.a==='leave')store('room','-');if(ws&&ws.readyState==1)ws.s
 var matchWs=null,matchPulse=0,matchTicker=0,matchDeadline=0,matchCount=0,matchReason='';
 var expAt=0; // room expiry time (client clock)
 var pingAverage=null,pingCandidate='',pingSamples=0;
-function online(){openM('<h2>🌐 Find a match</h2><p>Your match starts in a few seconds.</p><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
+function online(){openM('<div class="om"><i>⚡</i><h2>Quick Match</h2><p>Your match starts in a few seconds.</p></div><button class="btn" onclick="findMatch()">Find match</button><button class="btn" onclick="closeM()">Cancel</button>')}
 function findMatch(){
 if(matchWs&&matchWs.readyState<2)return;
-openM('<h2>Finding players…</h2><p id="match-status">Connecting to matchmaking…</p><button class="btn" onclick="cancelMatch()">Cancel search</button>');
+openM('<div class="om find"><i>⚡</i><h2>Finding players…</h2></div><p id="match-status">Connecting to matchmaking…</p><button class="btn" onclick="cancelMatch()">Cancel search</button>');
 let matchPid=store('pid');if(!matchPid){matchPid=Math.random().toString(36).slice(2)+Date.now().toString(36);store('pid',matchPid)}
 const m=matchWs=new WebSocket(`wss://${location.host}/match?`+new URLSearchParams({name:myName(),pid:matchPid}));
 m.onopen=()=>{matchPulse=setInterval(()=>{if(m.readyState===1)m.send(JSON.stringify({a:'ping',t:Date.now()}))},2000)};
@@ -95,7 +95,7 @@ try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,
 src=a.createMediaStreamSource(mic);const hp=a.createBiquadFilter(),lp=a.createBiquadFilter(),cm=a.createDynamicsCompressor();hp.type='highpass';hp.frequency.value=100;lp.type='lowpass';lp.frequency.value=7000;cm.threshold.value=-28;cm.ratio.value=3;
 proc=a.createScriptProcessor(2048,1,1);chain=[hp,lp,cm];src.connect(hp);hp.connect(lp);lp.connect(cm);cm.connect(proc);proc.connect(a.destination);
 proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(!ws||ws.readyState!=1)return;const f=e.inputBuffer.getChannelData(0);let sum=0;for(const v of f)sum+=v*v;
-if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.022:.007)){hang=14;if(!talking){talking=true;send({a:'speaking',on:true})}}
+if(Math.sqrt(sum/f.length)>(Date.now()<hearing?.022:.007)){hang=14;speakingUntil[mySeat]=Date.now()+400;if(!talking){talking=true;send({a:'speaking',on:true})}}
 if(hang<=0){if(talking){talking=false;send({a:'speaking',on:false})}prev=f.slice();pend=[];return}hang--;
 if(prev){pend.push(...prev);prev=null}pend.push(...f);
 if(ws.bufferedAmount>3000){pend=[];prev=f.slice();return}
@@ -103,7 +103,7 @@ const low=ws.bufferedAmount>700?1:0,r=a.sampleRate/(low?8000:16000),o=new Float3
 for(let i=0;i<o.length;i++){let t=0,n=0;for(let j=Math.floor(i*r);j<Math.floor((i+1)*r);j++){t+=pend[j];n++}o[i]=t/(n||1)}
 pend.splice(0,Math.floor(o.length*r));ws.send(encode(o,low))};
 micIcon(true)}
-function micOff(){if(talking)send({a:'speaking',on:false});talking=false;[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];micIcon(false)}
+function micOff(){if(talking)send({a:'speaking',on:false});talking=false;delete speakingUntil[mySeat];[src,proc,...chain].forEach(n=>n&&n.disconnect());if(mic)mic.getTracks().forEach(t=>t.stop());proc=src=mic=prev=null;pend=[];chain=[];micIcon(false)}
 function friends(){openM('');$('#mb').classList.add('voice-panel');renderFriends()}
 function renderFriends(){
 const list=players.filter(p=>!p.out);
