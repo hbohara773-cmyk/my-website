@@ -102,8 +102,8 @@ function ui(){if(!G)return;const s=cur(G);if(!busy&&G.winner==null&&turnKey!==G.
 $('#tl').textContent=G.winner!=null?'Game over':(mode=='on'&&s===mySeat)?'Your turn':(mode=='on'?CN[s]:G.names[s])+"'s turn";
 for(let i=0;i<4;i++){const e=$('#p'+i),on=i===s&&G.winner==null,rk=G.fin.indexOf(i),miss=G.miss[i]||0;
 e.style.visibility=G.seats.includes(i)?'visible':'hidden';e.classList.toggle('on',on);e.classList.toggle('speaking',Date.now()<(speakingUntil[i]||0));
-const own=mode=='on'?i===mySeat:mode=='cpu'&&hum.includes(i),label=mode=='on'&&own?'You':CN[i],dots=mode=='on'?'<span class="chance-dots" aria-label="'+(4-miss)+' chances remaining">'+('●'.repeat(4-miss)+'○'.repeat(miss))+'</span>':'';
-e.querySelector('.meta').innerHTML='<span class="speaker-capsule"><span class="seat-name">'+label+(rk>=0?' '+medal(rk):'')+'</span><span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></span>'+dots+(on&&G.deadline?'<span id="sec"></span>':'')}
+const own=mode=='on'?i===mySeat:mode=='cpu'&&hum.includes(i),label=mode=='on'&&own?'You':'';
+e.querySelector('.meta').innerHTML='<span class="speaker-capsule"><span class="seat-name">'+label+(rk>=0?' '+medal(rk):'')+'</span><span class="voice-wave" aria-hidden="true">'+'<i></i>'.repeat(9)+'</span></span>'+(on&&G.deadline?'<span id="sec"></span>':'')}
 clearTimeout(botT);if(G.winner!=null||busy)return;
 if(mode=='cpu'&&!mine())botT=setTimeout(()=>act(G.rolled?{a:'move',k:pick(G)}:{a:'roll'}),600)}
 setInterval(()=>{
